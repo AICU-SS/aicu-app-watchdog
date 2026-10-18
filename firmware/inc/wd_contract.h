@@ -35,7 +35,7 @@ typedef struct {
     char     ver_str[WD_CONTRACT_VER_LEN];  /* 人类可读版本串 */
     uint32_t ts_applied;                    /* 生效时间       */
 
-    /* 阈值本体（初始形态沿用 PhysicField 参数，后续按 SS 语义扩展） */
+    /* 阈值本体（初始形态沿用判决核 wd_physic 参数，后续按 SS 语义扩展） */
     float    threshold;      /* 判决阈值           */
     float    integral_k;     /* 积分系数           */
     float    theta_learn;    /* 阈值学习率         */

@@ -1,18 +1,21 @@
 # firmware/ — 固件实现
 
 按 [docs/开发计划-AI具身见证链.md](../docs/开发计划-AI具身见证链.md) 推进。
-**当前状态：占位阶段**（接口已定，实现未填）。
+**当前状态：S0 已执行**（三个 S0 模块已实现并有 x86 测试覆盖；S1-S3 见证链模块仍为占位）。
 
 ## 目录
 
 - `inc/` — 头文件（接口声明）
-- `src/` — 实现（当前为存根，一律返回 `WD_ERR_NOT_IMPLEMENTED`）
+- `src/` — 实现（S0 模块为真实实现；S1-S3 为存根，一律返回 `WD_ERR_NOT_IMPLEMENTED`）
 
 ## 模块状态
 
 | 模块 | 头文件 | 实现 | 阶段 | 状态 |
 |---|---|---|---|---|
 | 公共类型 | `inc/wd_types.h` | — | S1 | ✅ 已定（仅类型/常量） |
+| **判决核** | `inc/wd_physic.h` | `src/wd_physic.c` | **S0-1/4** | ✅ **已实现 + 测试**（原 PhysicField 迁入） |
+| **HRM 解析** | `inc/ble_heart_data.h` | `src/ble_parse.c` | **S0-2** | ✅ **已实现 + 测试**（BLE 0x2A37 规范解析） |
+| **可信时间** | `inc/wd_time.h` | `src/wd_time.c` | **S0-3** | ✅ **已实现 + 测试**（替代假小时） |
 | 链式哈希 | `inc/wd_chain.h` | `src/wd_chain.c` | S1-1 | ⚪ 占位 |
 | 直写持久化区 | `inc/wd_dwregion.h` | `src/wd_dwregion.c` | S1-2 | ⚪ 占位 |
 | 锚点 | `inc/wd_anchor.h` | `src/wd_anchor.c` | S1-3 | ⚪ 占位 |
@@ -21,28 +24,59 @@
 | 双视图 | `inc/wd_view.h` | `src/wd_view.c` | S2-2 | ⚪ 占位 |
 | 取证/年检口 | `inc/wd_svcport.h` | `src/wd_svcport.c` | S3 | ⚪ 占位 |
 
-## 语法检查
+## 测试（x86）
 
-占位代码必须能编译。已验证：
+S0 三个模块的全部逻辑由断言覆盖（295 项）：
+
+```bash
+cd ../x86-emu
+gcc -std=c11 -Wall -Wextra -Wpedantic -I../firmware/inc \
+    test_s0.c ../firmware/src/wd_physic.c ../firmware/src/ble_parse.c \
+    ../firmware/src/wd_time.c -o test_s0
+./test_s0        # → 295 checks, 0 failures
+```
+
+轨迹演示（判决核逐帧状态）：
+
+```bash
+cd ../x86-emu
+gcc -std=c11 -Wall -Wextra -Wpedantic -I../firmware/inc \
+    main_test.c ../firmware/src/wd_physic.c -o main_test && ./main_test
+```
+
+验证报告（函数行号、规范依据、真实轨迹表）：`../x86-emu/algorithm_verification.md`。
+
+## 语法检查（占位代码必须能编译）
 
 ```bash
 export PATH="/c/msys64/ucrt64/bin:$PATH"
 cd firmware
-gcc -fsyntax-only -std=c11 -Wall -Wextra -Wpedantic -Iinc \
-    src/wd_chain.c src/wd_dwregion.c src/wd_anchor.c src/wd_vbus.c \
-    src/wd_contract.c src/wd_view.c src/wd_svcport.c
+gcc -fsyntax-only -std=c11 -Wall -Wextra -Wpedantic -Iinc src/wd_*.c
 ```
 
 当前结果：**通过，零警告**。
 
-## 历史遗留占位（未填充，S0 统一处理）
+## S0 对既有文件的重组决定（2026-10-18）
 
-`inc/` 与 `src/` 下另有一批历史占位文件**仍为 0 字节**：
+- **迁入**：`algorithm/physical_algorithm.{h,c}` → `inc/wd_physic.h` + `src/wd_physic.c`
+  （判决核；函数改名为 `wd_physic_*`，结构体改名为 `wd_physic_field_t`，
+  即原 `PhysicField`，θ(t)=a+b·w(t)+c·u(t) 的原型）。
+- **删除（功能被 wd_physic 取代，历史冗余占位）**：`inc/math_derivatrive_calc.h`、
+  `inc/threahold_integral_alarm.h`（含拼写错误）、`src/discrete_derivative.c`、
+  `src/time_integral_accum.c`、`src/alarm_trigger_logic.c`——微分/积分/判决
+  已统一由判决核承担，再留三个空文件就是"假成功"表面。
+- **填充**：`inc/ble_heart_data.h` + `src/ble_parse.c`（原 0 字节占位，S0-2 实现）。
+- **删除（重复/镜像）**：`algorithm/main_test.c`（与 `x86-emu/main_test.c` 重复）、
+  `x86-emu/test_algorithm.py`（算法第三份副本，必然漂移；C 测试套件为唯一权威）。
+- **保留的 0 字节占位（有意留白，属后续阶段）**：`inc/baseline_gradient_fit.h`、
+  `inc/dynamic_damping_ctrl.h`、`src/impedance_adjust.c`、`src/main.c`。
 
-- `inc/`: `baseline_gradient_fit.h`、`ble_heart_data.h`、`dynamic_damping_ctrl.h`、`math_derivatrive_calc.h`、`threahold_integral_alarm.h`
-- `src/`: `alarm_trigger_logic.c`、`ble_parse.c`、`discrete_derivative.c`、`impedance_adjust.c`、`main.c`、`time_integral_accum.c`
+## 上板构建注意
 
-这些文件**暂不填充**——S0 阶段要决定是否重命名（其中 `math_derivatrive_calc.h`、`threahold_integral_alarm.h` 含拼写错误），重命名须同步更新引用，属 S0-1 范围。现在填充会造成返工。
+`esp32c6/rcc14dog/rcc14dog.ino` 用相对 include `../../firmware/inc/` 引用本目录头文件。
+Arduino IDE **不会**自动编译 sketch 目录之外的 `.c` 文件——上板构建时须把
+`src/wd_physic.c`、`src/ble_parse.c`、`src/wd_time.c` 一并加入编译
+（PlatformIO 用 `src_filter`，或复制进 sketch 目录）。
 
 ## 约束提醒
 

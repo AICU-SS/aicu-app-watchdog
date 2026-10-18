@@ -1,6 +1,8 @@
 # Watchdog4heart-BT 开发计划：AI 具身见证链（S1/S2 原型）
 
-- **状态**：Planned（占位阶段，尚未实现）
+- **状态**：S0 已执行（2026-10-18）——判决核 / HRM 规范解析 / 可信时间三个模块已实现，
+  x86 测试 **295 断言全过、零警告**；BLE 客户端连接路径待华为手环 9 到货 bench 验证。
+  S1-S3 见证链模块仍为占位阶段。
 - **日期**：2026-10-18
 - **上游依据**：`aicu-ss/doc/AICU-SS-AI具身设计路线-收敛版-2026-10-18.md` §12–§19
 - **原型方案**：§19 —— 虚拟 bus + 固定指针直写（**TF 卡 + MMC + ESP32 + 传感器**）
@@ -40,19 +42,31 @@
 
 ## 1. 阶段划分
 
-### S0 · 归一（前置，¥0）
+### S0 · 归一（前置，¥0）—— ✅ 已执行（2026-10-18）
 
 把既有代码整理到可承载见证链的状态。
 
-| # | 任务 | 说明 |
-|---|---|---|
-| S0-1 | **PhysicField 迁入** | 把 `algorithm/physical_algorithm.{h,c}` 迁入 `firmware/`，作为判决核 |
-| S0-2 | **修：猜字节心率解析** | `rcc14dog.ino:179-195` 取第一个落在 40–220 的字节当心率 → 假阴性。须改为按 BLE HRM 规范解析 |
-| S0-3 | **修：断网夜间判定失效** | `millis()/3600000` 冒充小时数 + 硬编码 20–8 → 断网即错 |
-| S0-4 | **修：报警不解除** | 实测心率回落到 75 仍保持 level 2（integral=32.81） |
-| S0-5 | **修：验证报告与代码不符** | `x86-emu/algorithm_verification.md` 验证的是不存在的函数 |
+| # | 任务 | 状态 | 落地 |
+|---|---|---|---|
+| S0-1 | **PhysicField 迁入** | ✅ 完成 | `algorithm/physical_algorithm.{h,c}` → `firmware/inc/wd_physic.h` + `src/wd_physic.c`（判决核；`wd_physic_*` API，params 结构体参数化）。同时删除被其取代的 3 对历史冗余占位（`math_derivatrive_calc.h`/`discrete_derivative.c`、`threahold_integral_alarm.h`/`time_integral_accum.c`、`alarm_trigger_logic.c`） |
+| S0-2 | **修：猜字节心率解析** | ✅ 完成（待 bench） | `firmware/inc/ble_heart_data.h` + `src/ble_parse.c`：按 Bluetooth SIG HRS 规范解析 0x2A37（flags 位定宽度/接触/EE/RR，截断畸形一律拒绝）；`.ino` 的 scanner+猜字节路径整体废弃，改为 GATT 客户端（扫描→连接→订阅 0x2A37 通知）。含「猜字节回归」测试用例 |
+| S0-3 | **修：断网夜间判定失效** | ✅ 完成 | `firmware/inc/wd_time.h` + `src/wd_time.c`：NTP 同步后按经过时间外推（毫秒回绕安全），12h 外推上限；**时间不可信 → 保持待命（armed）+ 记录打 time_untrusted 标记**（漏检致命 > chatter 可容忍），不再用假小时 |
+| S0-4 | **修：报警不解除** | ✅ 完成 | 判决核新增确定性解除：持续低于阈值 10 帧 → 积分清零、等级归零（实测轨迹：帧 19 integral=32.81 仍 level 2 → 帧 25 解除）；`.ino` 的 latch 改为「判决核 NORMAL 即解除」，5 分钟超时降为兜底 |
+| S0-5 | **修：验证报告与代码不符** | ✅ 完成 | `x86-emu/algorithm_verification.md` 重写：函数标注实际行号、轨迹表换成真实运行输出、Python 镜像（`test_algorithm.py`）与重复的 `algorithm/main_test.c` 删除，C 测试套件为唯一权威 |
+| S0-6 | **数据源选型** | ✅ 已核实（待 bench） | 见下方「数据源选型」小节 |
 
-**验收**：三个缺陷各有对应测试用例；`algorithm_verification.md` 的每一项都能在代码中定位到实际函数。
+**验收对照**：三个缺陷各有对应测试用例（test_s0.c 295 断言）✅；验证报告每一项都能在代码中定位到实际函数 ✅。
+**遗留**：BLE 客户端连接路径无 ESP32 工具链/手环，未经 bench 验证——纯逻辑已由 x86 覆盖，射频路径待硬件。
+
+#### 数据源选型（S0-6，2026-10-18 核实）
+
+| 候选 | 结论 | 依据 |
+|---|---|---|
+| 小米手环（Mi Smart Band 5） | ❌ **不广播心率** | 实测广播中无心率值（经常为空 N/A）；BLE 心率服务需建立连接，手环通常只接受已配对手机 → scanner 路线放弃 |
+| **华为手环 9** | ✅ **支持「心率广播」** | 华为官方支持页 + 兼容性清单：设备端「设置 > 心率广播」，标准蓝牙心率规范（HRS 0x180D / 0x2A37），**三方设备搜索并建立连接后**接收心率数值通知（GATT，非无连接广播）；单连接设备（开启后断开与运动健康 App 的连接）；需手动开启 |
+
+详细核实过程与来源：`docs/心率广播数据源核实-2026-10-18.md`。
+**bench 待验证项**：实际连接稳定性、夜间连续通知频率、断连重连行为、广播名匹配。
 
 ### S1 · 见证（核心）
 
@@ -107,6 +121,9 @@
 
 | 模块 | 头文件 | 实现 | 阶段 | 状态 |
 |---|---|---|---|---|
+| 判决核（原 PhysicField） | `firmware/inc/wd_physic.h` | `firmware/src/wd_physic.c` | S0-1/4 | ✅ 已实现 + 测试 |
+| BLE HRM 解析 | `firmware/inc/ble_heart_data.h` | `firmware/src/ble_parse.c` | S0-2 | ✅ 已实现 + 测试 |
+| 可信时间与夜间窗口 | `firmware/inc/wd_time.h` | `firmware/src/wd_time.c` | S0-3 | ✅ 已实现 + 测试 |
 | 链式哈希 | `firmware/inc/wd_chain.h` | `firmware/src/wd_chain.c` | S1 | ⚪ 占位 |
 | 直写持久化区 | `firmware/inc/wd_dwregion.h` | `firmware/src/wd_dwregion.c` | S1 | ⚪ 占位 |
 | 锚点 | `firmware/inc/wd_anchor.h` | `firmware/src/wd_anchor.c` | S1 | ⚪ 占位 |
@@ -114,13 +131,10 @@
 | 阈值契约 | `firmware/inc/wd_contract.h` | `firmware/src/wd_contract.c` | S2 | ⚪ 占位 |
 | 双视图 | `firmware/inc/wd_view.h` | `firmware/src/wd_view.c` | S2 | ⚪ 占位 |
 | 服务口 | `firmware/inc/wd_svcport.h` | `firmware/src/wd_svcport.c` | S3 | ⚪ 占位 |
-| （既有）BLE 心率数据 | `firmware/inc/ble_heart_data.h` | `firmware/src/ble_parse.c` | S0 | ⚪ 待修（猜字节） |
-| （既有）离散微分 | `firmware/inc/math_derivatrive_calc.h` | `firmware/src/discrete_derivative.c` | S0 | ⚪ 空 |
-| （既有）时间积分 | `firmware/inc/threahold_integral_alarm.h` | `firmware/src/time_integral_accum.c` | S0 | ⚪ 空 |
-| （既有）报警判决 | — | `firmware/src/alarm_trigger_logic.c` | S0 | ⚪ 空（待修：报警不解除） |
 
-> 既有占位文件名为历史遗留（含拼写：`math_derivatrive_calc.h`、`threahold_integral_alarm.h`）。
-> **S0 阶段决定是否重命名**——重命名须同步更新引用，属 S0-1 范围。
+> S0 重组：原「离散微分 / 时间积分 / 报警判决」三对历史占位（含拼写错误文件名）已删除——
+> 其功能由判决核 `wd_physic` 统一承担；保留 4 个 0 字节占位（`baseline_gradient_fit`、
+> `dynamic_damping_ctrl`、`impedance_adjust`、`main`）属后续阶段。详见 `firmware/README.md`。
 
 ---
 
@@ -167,11 +181,16 @@ wd_status_t wd_chain_append(wd_chain_t *ctx, const void *rec, size_t len)
 
 ---
 
-## 6. 现状备注
+## 6. 现状备注（2026-10-18 S0 后）
 
-- `firmware/inc/` 与 `firmware/src/` 下既有 12 个文件**全部 0 字节**（历史占位，从未填充）
-- 实质代码目前只有：`esp32c6/rcc14dog/rcc14dog.ino`（612 行）、`algorithm/physical_algorithm.{h,c}`、`x86-emu/`
-- `esp32c6/rcc14dog/rcc14dog.ino` 的三个缺陷（S0-2/3/4）**必须先修**，否则见证链建立在错误数据上
+- `firmware/` 的 S0 三模块（`wd_physic` / `ble_heart_data+ble_parse` / `wd_time`）**已实现**，
+  x86 测试 295 断言全过（`x86-emu/test_s0.c`），固件整体 `gcc -fsyntax-only` 零警告。
+- `esp32c6/rcc14dog/rcc14dog.ino` 已重写：调用上述三个模块；BLE 路径为 GATT 客户端
+  （连接 + 订阅 0x2A37 通知）。⚠️ 未经 bench 验证（无 ESP32 工具链/手环），
+  待华为手环 9 到货首验；上板构建须把 `firmware/src/*.c` 一并编入（见 `firmware/README.md`）。
+- S1-S3 见证链模块（`wd_chain` 等 7 个）仍为占位，按「§3 占位规范」实现。
+- 历史 0 字节占位只剩 4 个（`baseline_gradient_fit.h`、`dynamic_damping_ctrl.h`、
+  `impedance_adjust.c`、`main.c`），属后续阶段，有意留白。
 
 ---
 

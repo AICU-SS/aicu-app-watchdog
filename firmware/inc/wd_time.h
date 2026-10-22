@@ -70,6 +70,15 @@ int wd_time_current_hour(const wd_time_state_t *st, const wd_time_cfg_t *cfg,
 int wd_time_sec_of_day(const wd_time_state_t *st, const wd_time_cfg_t *cfg,
                        uint32_t now_ms);
 
+/* 当前估计时刻（Unix 纪元秒）。不可信（未同步/外推超期）返回 -1。
+ * 与 sec_of_day 同一外推引擎（同一上限判据），只差在不过时区、不
+ * 取模——供见证记录的 ts 使用（记录层另有 clock_trust 三态表达可
+ * 信度；本函数只回答「估计值是多少」，不回答「可不可信」，两个问
+ * 题不混在一个返回值里）。
+ * 注意 int32 纪元 2038 年溢出——产品寿命内不触及，记入技术债。 */
+int32_t wd_time_epoch_est(const wd_time_state_t *st, const wd_time_cfg_t *cfg,
+                          uint32_t now_ms);
+
 /* 夜间窗口判定。时间不可信 → WD_TIME_UNKNOWN（调用方按"保持待命"处理）。 */
 wd_night_state_t wd_time_night_state(const wd_time_state_t *st,
                                      const wd_time_cfg_t *cfg,

@@ -74,6 +74,21 @@ int wd_time_sec_of_day(const wd_time_state_t *st, const wd_time_cfg_t *cfg,
     return (int)sec_of_day;
 }
 
+int32_t wd_time_epoch_est(const wd_time_state_t *st, const wd_time_cfg_t *cfg,
+                          uint32_t now_ms)
+{
+    if (st == NULL || cfg == NULL || !st->time_synced) {
+        return -1;
+    }
+    /* 无符号减法：32 位毫秒回绕后仍得到正确的经过时间（同 sec_of_day）；
+     * 外推超期与 sec_of_day 同一判据——超过上限即不可信，不给估计值。 */
+    uint32_t elapsed_ms = now_ms - st->last_sync_ms;
+    if (elapsed_ms > cfg->extrapolate_limit_ms) {
+        return -1;
+    }
+    return st->last_sync_epoch + (int32_t)(elapsed_ms / 1000u);
+}
+
 static bool wd_time_in_window(int hour, const wd_time_cfg_t *cfg)
 {
     int start = (int)cfg->night_start_hour;

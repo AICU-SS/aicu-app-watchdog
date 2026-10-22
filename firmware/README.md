@@ -1,7 +1,8 @@
 # firmware/ — 固件实现
 
 按 [docs/开发计划-AI具身见证链.md](../docs/开发计划-AI具身见证链.md) 推进。
-**当前状态：S0 已执行**（三个 S0 模块已实现并有 x86 测试覆盖；S1-S3 见证链模块仍为占位）。
+**当前状态：S0 已执行；S1-1（链式哈希）已实现**（含自包含 SHA-256，
+通过主仓黄金向量 KAT v1 对拍；S1-2~S1-4、S2、S3 仍为占位）。
 
 ## 目录
 
@@ -16,7 +17,8 @@
 | **判决核** | `inc/wd_physic.h` | `src/wd_physic.c` | **S0-1/4** | ✅ **已实现 + 测试**（原 PhysicField 迁入） |
 | **HRM 解析** | `inc/ble_heart_data.h` | `src/ble_parse.c` | **S0-2** | ✅ **已实现 + 测试**（BLE 0x2A37 规范解析） |
 | **可信时间** | `inc/wd_time.h` | `src/wd_time.c` | **S0-3** | ✅ **已实现 + 测试**（替代假小时） |
-| 链式哈希 | `inc/wd_chain.h` | `src/wd_chain.c` | S1-1 | ⚪ 占位 |
+| 链式哈希 | `inc/wd_chain.h` | `src/wd_chain.c` | S1-1 | ✅ **已实现 + 测试**（h_n=H(h_{n-1}‖payload_n)；replay 双校验：断链字段 + 封印） |
+| 自包含 SHA-256 | `inc/wd_sha256.h` | `src/wd_sha256.c` | S1-1 依赖 | ✅ **已实现 + 测试**（FIPS 180-4；KAT v1 十二向量对拍，禁跨仓抄） |
 | 直写持久化区 | `inc/wd_dwregion.h` | `src/wd_dwregion.c` | S1-2 | ⚪ 占位 |
 | 锚点 | `inc/wd_anchor.h` | `src/wd_anchor.c` | S1-3 | ⚪ 占位 |
 | 虚拟总线 | `inc/wd_vbus.h` | `src/wd_vbus.c` | S1-4 | ⚪ 占位 |
@@ -45,6 +47,20 @@ gcc -std=c11 -Wall -Wextra -Wpedantic -I../firmware/inc \
 ```
 
 验证报告（函数行号、规范依据、真实轨迹表）：`../x86-emu/algorithm_verification.md`。
+
+S1-1 链式哈希（SHA-256 KAT 对拍 + 链语义 + 介质重放，44 项断言）：
+
+```bash
+cd ../x86-emu
+gcc -std=c11 -Wall -Wextra -Wpedantic -I../firmware/inc \
+    test_s1.c ../firmware/src/wd_sha256.c ../firmware/src/wd_chain.c \
+    -o test_s1
+./test_s1        # → 44 checks, 0 failures
+```
+
+KAT 对拍纪律（TASKS §4 第 8 条）：`x86-emu/kat/sha256-v1.txt` 复制自主仓
+`aicu-ss/specs/kat/sha256-v1.txt`，**运行时逐条比对、非抄录常量**；
+子仓 README 须声明「已通过 SHA-256 KAT v1」——即本行所在声明。
 
 ## 语法检查（占位代码必须能编译）
 

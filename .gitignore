@@ -1,6 +1,7 @@
 # x86 测试构建产物
 x86-emu/*.exe
 x86-emu/test_s0
+x86-emu/test_s1
 x86-emu/main_test
 
 # 固件构建产物

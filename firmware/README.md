@@ -21,7 +21,7 @@
 | 自包含 SHA-256 | `inc/wd_sha256.h` | `src/wd_sha256.c` | S1-1 依赖 | ✅ **已实现 + 测试**（FIPS 180-4；KAT v1 十二向量对拍，禁跨仓抄） |
 | 自包含 CRC-32 | `inc/wd_crc32.h` | `src/wd_crc32.c` | S1-2/3 依赖 | ✅ **已实现 + 测试**（IEEE 802.3 反射式；运行时建表禁凭记忆写常量，检查值 0xCBF43926 锁定） |
 | 锚点 | `inc/wd_anchor.h` | `src/wd_anchor.c` | S1-3 | ✅ **已实现 + 测试**（双槽 ping-pong + CRC 提交点：数据先落 CRC 后落，撕写必失配回退旧锚点；残留风险 ~2^-32 记账见 TASKS §5） |
-| 直写持久化区 | `inc/wd_dwregion.h` | `src/wd_dwregion.c` | S1-2 | ⚪ 占位 |
+| 直写持久化区 | `inc/wd_dwregion.h` | `src/wd_dwregion.c` | S1-2 | ✅ **已实现 + 测试**（日志结构 append-only；提交点=锚点；锚点路径双强校验 vs 扫描降级；303 断言含掉电矩阵） |
 | 虚拟总线 | `inc/wd_vbus.h` | `src/wd_vbus.c` | S1-4 | ⚪ 占位 |
 | 阈值契约 | `inc/wd_contract.h` | `src/wd_contract.c` | S2-1 | ⚪ 占位 |
 | 双视图 | `inc/wd_view.h` | `src/wd_view.c` | S2-2 | ⚪ 占位 |
@@ -79,6 +79,28 @@ gcc -std=c11 -Wall -Wextra -Wpedantic -I../firmware/inc \
 seq 单调选取（防回退）、双槽皆坏、magic/version 拒载（重算 CRC 精确
 区分拒载原因）、store 重算 CRC 不信任调用方、数据区与 CRC 区两种
 撕写均回退旧锚点。反向验证：删 version 拒载 → version 用例精确转红。
+
+S1-2 直写持久化区（303 项断言，掉电恢复矩阵）：
+
+```bash
+cd ../x86-emu
+gcc -std=c11 -Wall -Wextra -Wpedantic -I../firmware/inc \
+    test_s1_dwregion.c ../firmware/src/wd_crc32.c \
+    ../firmware/src/wd_anchor.c ../firmware/src/wd_dwregion.c \
+    ../firmware/src/wd_chain.c ../firmware/src/wd_sha256.c \
+    -o test_s1_dwregion
+./test_s1_dwregion   # → 303 checks, 0 failures
+```
+
+覆盖：首启引导（FRAM 未编程+空区=清白之身）、快乐路径+reboot 连续、
+未提交帧丢弃、NO_SPACE、from_seq 过滤、四类篡改（payload/self_hash/
+prev_hash/中段洞）、末帧撕写、sync 中锚点撕写、reclaim 三类（整区/
+部分拒绝/非块对齐）、锚点伪造四类、锚点滞后可覆写、参数守卫、
+append/sync 的 IO 失败。**本套件抓出并修复一个真设计缺陷**：reclaim
+原将锚点写成 seq=0，旧槽残留高 seq 在 load 单调规则下胜出 → 重启即
+CHAIN_BROKEN 锁死；修正为「序号全局单调不回退，reclaim 只重置链头」。
+反向验证：禁用撕写注入 → 锚点撕写用例精确红；删 open 连续性强校验 →
+洞用例精确红。
 
 ## 语法检查（占位代码必须能编译）
 

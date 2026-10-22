@@ -23,7 +23,7 @@
 **当前：**
 
 ```
-（空——A2 已完工提交 5b0c3e7；A1 已完工，记录见 §6）
+- [进行中] 小玄子(WorkBuddy) · 2026-10-22 · firmware/inc/wd_crc32.h + src/wd_crc32.c + inc/wd_anchor.h + src/wd_anchor.c + inc/wd_dwregion.h + src/wd_dwregion.c + inc/wd_vbus.h + src/wd_vbus.c + inc/wd_types.h + inc/wd_record.h + src/wd_record.c（N3）+ inc/wd_escalate.h + src/wd_escalate.c（N1/N2）+ x86-emu/fake_media.h + x86-emu/test_s1_crc_anchor.c + x86-emu/test_s1_dwregion.c + x86-emu/test_s1_vbus.c + firmware/README.md + TASKS.md · 执行 A3：S1-2/3/4 + N1/N2/N3 分模块实现，每模块独立 commit + 测试 + 回灌（N4 卡硬件、N5/N6 属 S3，不在本批）
 ```
 
 ---
@@ -48,7 +48,7 @@ AICU-SS **第一应用锚**：医疗看护域的 ESP32-C6 心率记录设备 + f
 |---|---|---|---|---|
 | A1 | README 顶部补「对齐宪法版本 + 对齐层级」声明 | 待派 | ✅ 已完成 | 格式见 `../CONSTRAINTS.md` §6.2——已落地：对齐 v0.9 + 层级（第一应用锚）+ TD-1~TD-7 技术债清单 |
 | A2 | S1-1 链式哈希实现 | 待派 | ✅ 已完成 | **必须先跑主仓 KAT**（见 §4 第 8 条）——已跑，12/12 通过；x86 测试 44 断言全过；replay 双校验（断链字段 + 封印）均有反向验证 |
-| A3 | 其余 S1 占位模块填充（N1–N6） | 待派 | 🟢 待办 | 见 `docs/开发计划-AI具身见证链.md` |
+| A3 | 其余 S1 占位模块填充（N1–N6） | 待派 | 🟡 进行中 | S1-2/3 已实现（提交 `6129eda`：CRC-32 + 锚点双槽，测试 73 断言全过 + 反向验证）；S1-2 dwregion 已实现（提交见 §6，303 断言含掉电矩阵，抓出并修复 reclaim 锚点设计缺陷）；S1-4 vbus / N1 / N2 / N3 待办（N4 卡硬件、N5/N6 属 S3，不在本批） |
 
 ## 4. 交互协议
 

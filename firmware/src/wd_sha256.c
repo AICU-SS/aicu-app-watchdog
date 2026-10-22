@@ -115,10 +115,14 @@ void wd_sha256_update(wd_sha256_ctx *ctx, const void *data, size_t len)
     if (ctx->buflen > 0) {
         size_t need = 64u - ctx->buflen;
         size_t take = (len < need) ? len : need;
-        memcpy(ctx->buf + ctx->buflen, p, take);
-        ctx->buflen += take;
-        p += take;
-        len -= take;
+        if (take > 0u) {
+            /* take==0 时 p 可能为 NULL（len==0 的合法入参）——
+             * memcpy(dst, NULL, 0) 按标准是 UB，UBSan 会报，必须绕开 */
+            memcpy(ctx->buf + ctx->buflen, p, take);
+            ctx->buflen += take;
+            p += take;
+            len -= take;
+        }
         if (ctx->buflen == 64u) {
             sha256_block(ctx, ctx->buf);
             ctx->buflen = 0;

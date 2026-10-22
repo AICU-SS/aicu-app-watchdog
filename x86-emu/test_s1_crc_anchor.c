@@ -15,7 +15,10 @@
  * 构建与运行：
  *   gcc -std=c11 -Wall -Wextra -Wpedantic -I../firmware/inc \
  *       test_s1_crc_anchor.c ../firmware/src/wd_crc32.c \
- *       ../firmware/src/wd_anchor.c -o test_s1_crc_anchor && ./test_s1_crc_anchor
+ *       ../firmware/src/wd_anchor.c ../firmware/src/wd_chain.c \
+ *       ../firmware/src/wd_sha256.c -o test_s1_crc_anchor \
+ *       && ./test_s1_crc_anchor
+ * （wd_chain/wd_sha256：fake_media.h 的收集回调用 wd_chain_verify 独立复核）
  *
  * 退出码：0 = 全部通过；1 = 有失败。
  */

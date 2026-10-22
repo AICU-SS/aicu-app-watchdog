@@ -14,6 +14,15 @@
  *
  * 硬性要求：锚点写入必须【原子】。若锚点本身写坏，整个证据链失去基准。
  *
+ * 实现策略（S1-3 定）：双槽 ping-pong + CRC 提交点
+ *   - 两个槽轮流坐庄；store 只写【非当前】槽（旧槽失效或 seq 更低者），
+ *     故任何时刻至少有一个完整旧锚点可读；
+ *   - 槽内先写数据区（magic/version/write_ptr/seq/head_hash），
+ *     CRC32 最后写——掉电撕写时 CRC 区还是旧值，撕开的槽必然失配；
+ *   - load 在兩個有效槽中取 seq 更高者（单调推进，防回退）；
+ *   - 残留风险：撕写恰好拼出合法 CRC 的概率 ~2^-32，且真机 FRAM 写为
+ *     字级原子——原型口径接受，记入技术债（见 TASKS §5）。
+ *
  * 阶段：S1-3
  * 上游：aicu-ss/doc/...收敛版 §18.4、§19.3
  */
@@ -34,6 +43,14 @@ typedef struct {
     void *ctx;
     uint32_t capacity;
 } wd_small_media_t;
+
+/* 锚点线格式版本（变更布局必须递增，旧版本拒绝载入） */
+#define WD_ANCHOR_VERSION 1u
+
+/* 单槽线格式字节数（显式序列化，不依赖结构体填充/ABI）：
+ *   [0,4) magic  [4,8) version  [8,12) write_ptr  [12,16) seq
+ *   [16,48) head_hash  [48,52) crc32(覆盖 [0,48)) */
+#define WD_ANCHOR_SLOT_SIZE 52u
 
 /* 载入锚点；校验 CRC 失败则返回 WD_ERR_ANCHOR_MISMATCH */
 wd_status_t wd_anchor_load(const wd_small_media_t *m, wd_anchor_t *out);

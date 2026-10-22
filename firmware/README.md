@@ -1,8 +1,8 @@
 # firmware/ — 固件实现
 
 按 [docs/开发计划-AI具身见证链.md](../docs/开发计划-AI具身见证链.md) 推进。
-**当前状态：S0 已执行；S1-1（链式哈希）已实现**（含自包含 SHA-256，
-通过主仓黄金向量 KAT v1 对拍；S1-2~S1-4、S2、S3 仍为占位）。
+**当前状态：S0 已执行；S1-1~S1-3（链式哈希 + 帧 CRC-32 + 锚点）已实现**
+（含自包含 SHA-256，通过主仓黄金向量 KAT v1 对拍；S1-4、S2、S3 仍为占位）。
 
 ## 目录
 
@@ -19,8 +19,9 @@
 | **可信时间** | `inc/wd_time.h` | `src/wd_time.c` | **S0-3** | ✅ **已实现 + 测试**（替代假小时） |
 | 链式哈希 | `inc/wd_chain.h` | `src/wd_chain.c` | S1-1 | ✅ **已实现 + 测试**（h_n=H(h_{n-1}‖payload_n)；replay 双校验：断链字段 + 封印） |
 | 自包含 SHA-256 | `inc/wd_sha256.h` | `src/wd_sha256.c` | S1-1 依赖 | ✅ **已实现 + 测试**（FIPS 180-4；KAT v1 十二向量对拍，禁跨仓抄） |
+| 自包含 CRC-32 | `inc/wd_crc32.h` | `src/wd_crc32.c` | S1-2/3 依赖 | ✅ **已实现 + 测试**（IEEE 802.3 反射式；运行时建表禁凭记忆写常量，检查值 0xCBF43926 锁定） |
+| 锚点 | `inc/wd_anchor.h` | `src/wd_anchor.c` | S1-3 | ✅ **已实现 + 测试**（双槽 ping-pong + CRC 提交点：数据先落 CRC 后落，撕写必失配回退旧锚点；残留风险 ~2^-32 记账见 TASKS §5） |
 | 直写持久化区 | `inc/wd_dwregion.h` | `src/wd_dwregion.c` | S1-2 | ⚪ 占位 |
-| 锚点 | `inc/wd_anchor.h` | `src/wd_anchor.c` | S1-3 | ⚪ 占位 |
 | 虚拟总线 | `inc/wd_vbus.h` | `src/wd_vbus.c` | S1-4 | ⚪ 占位 |
 | 阈值契约 | `inc/wd_contract.h` | `src/wd_contract.c` | S2-1 | ⚪ 占位 |
 | 双视图 | `inc/wd_view.h` | `src/wd_view.c` | S2-2 | ⚪ 占位 |
@@ -61,6 +62,23 @@ gcc -std=c11 -Wall -Wextra -Wpedantic -I../firmware/inc \
 KAT 对拍纪律（TASKS §4 第 8 条）：`x86-emu/kat/sha256-v1.txt` 复制自主仓
 `aicu-ss/specs/kat/sha256-v1.txt`，**运行时逐条比对、非抄录常量**；
 子仓 README 须声明「已通过 SHA-256 KAT v1」——即本行所在声明。
+
+S1-2/3 基础件（CRC-32 + 锚点双槽，73 项断言；假介质故障注入见
+`x86-emu/fake_media.h`——撕写模拟掉电半落盘、io_fail 模拟介质硬故障）：
+
+```bash
+cd ../x86-emu
+gcc -std=c11 -Wall -Wextra -Wpedantic -I../firmware/inc \
+    test_s1_crc_anchor.c ../firmware/src/wd_crc32.c \
+    ../firmware/src/wd_anchor.c ../firmware/src/wd_chain.c \
+    ../firmware/src/wd_sha256.c -o test_s1_crc_anchor
+./test_s1_crc_anchor   # → 73 checks, 0 failures
+```
+
+覆盖：CRC 检查值/空串/位翻转敏感；锚点 round-trip、ping-pong 轮换与
+seq 单调选取（防回退）、双槽皆坏、magic/version 拒载（重算 CRC 精确
+区分拒载原因）、store 重算 CRC 不信任调用方、数据区与 CRC 区两种
+撕写均回退旧锚点。反向验证：删 version 拒载 → version 用例精确转红。
 
 ## 语法检查（占位代码必须能编译）
 

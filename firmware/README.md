@@ -1,13 +1,14 @@
 # firmware/ — 固件实现
 
 按 [docs/开发计划-AI具身见证链.md](../docs/开发计划-AI具身见证链.md) 推进。
-**当前状态：S0 已执行；S1-1~S1-4（链式哈希 + CRC-32 + 锚点 + 直写区 + 虚拟总线）已实现**
+**当前状态：S0 已执行；S1-1~S1-4（链式哈希 + CRC-32 + 锚点 + 直写区 + 虚拟总线）
++ N3 见证记录格式 + N1 升级阶梯已实现**
 （含自包含 SHA-256，通过主仓黄金向量 KAT v1 对拍；S2、S3 仍为占位）。
 
 ## 目录
 
 - `inc/` — 头文件（接口声明）
-- `src/` — 实现（S0 模块为真实实现；S1-S3 为存根，一律返回 `WD_ERR_NOT_IMPLEMENTED`）
+- `src/` — 实现（S0 与已完工 S1 模块为真实实现；S2/S3 占位一律返回 `WD_ERR_NOT_IMPLEMENTED`）
 
 ## 模块状态
 
@@ -24,6 +25,7 @@
 | 直写持久化区 | `inc/wd_dwregion.h` | `src/wd_dwregion.c` | S1-2 | ✅ **已实现 + 测试**（日志结构 append-only；提交点=锚点；锚点路径双强校验 vs 扫描降级；303 断言含掉电矩阵） |
 | 虚拟总线 | `inc/wd_vbus.h` | `src/wd_vbus.c` | S1-4 | ✅ **已实现 + 测试**（seal 唯一写入口；降级只读纪律：锚点缺失→DEGRADED 禁写、提交区损坏→锁死拒 reclaim；verify 双查含洞型） |
 | 见证记录格式 | `inc/wd_record.h` | `src/wd_record.c` | S1-N3 | ✅ **已实现 + 测试**（56B 定长线格式：时钟可信度三态 + 判决核快照定点化 + 算力归因四字段 + 记录 CRC；变长负载；N2 移交包组成单元） |
+| 升级阶梯 | `inc/wd_escalate.h` | `src/wd_escalate.c` | S1-N1 | ✅ **已实现 + 测试**（判据表两级逐级收紧：帧门限 8<20 / 超时 60<120 / 通道 +CALL；通知/应答 44B 定长负载，应答是 append-only 新记录配 notify_seq；住链由调用方经 record+dwregion 完成） |
 | 阈值契约 | `inc/wd_contract.h` | `src/wd_contract.c` | S2-1 | ⚪ 占位 |
 | 双视图 | `inc/wd_view.h` | `src/wd_view.c` | S2-2 | ⚪ 占位 |
 | 取证/年检口 | `inc/wd_svcport.h` | `src/wd_svcport.c` | S3 | ⚪ 占位 |
@@ -146,7 +148,36 @@ CRC 与帧 CRC 分层（记录被搬进移交包后仍可独立验真）。时�
 （TD-3 落地）：UNTRUSTED/EXTRAPOLATED/SYNCED。版本不符拒载
 （WD_ERR_VERSION_MISMATCH，不猜旧布局）。
 
-见证链侧测试总计：**548 + 60 = 608 断言全过**（另有 S0 295 回归）。
+N1 升级阶梯（175 项断言；「通知 / 呼叫执行器 + 逐级收紧的判据表 +
+通知日志格式」——每级动作必须入链）：
+
+```bash
+cd ../x86-emu
+gcc -std=c11 -Wall -Wextra -Wpedantic -I../firmware/inc \
+    test_s1_escalate.c ../firmware/src/wd_escalate.c \
+    ../firmware/src/wd_record.c ../firmware/src/wd_crc32.c \
+    ../firmware/src/wd_dwregion.c ../firmware/src/wd_anchor.c \
+    ../firmware/src/wd_chain.c ../firmware/src/wd_sha256.c \
+    -o test_s1_escalate
+./test_s1_escalate  # → 175 checks, 0 failures
+```
+
+设计要点：**逐级收紧**的量化口径（L2 相对 L1）= 持续帧门限更低
+（8<20，越严重触发越快）+ 应答超时更短（60<120，升级越急）+
+通道更重（+电话呼叫）+ 报警等级要求更高（2>1）；evaluate 取满足
+条件（alarm>=min_alarm && below>=门限）的最高级，与表数组顺序解耦。
+**通知日志三问的链上回答**：通知了谁 → target_hash 全宽 32B
+（明文身份不入链——隐私纪律，链上只有可关联不可反推的标识）；
+何时 → sent_ts；是否应答 → 应答是 append-only **新记录**（记录
+flags 置 `WD_NOTIFY_FLAG_ACK`，配对键 notify_seq），不改旧记录。
+分层：escalate 只产 44B 定长负载（无自带 CRC——记录 CRC + 帧 CRC
+双层已覆盖），住链由调用方经 `wd_record` + `wd_dwregion` 完成：
+判据表随临床调参演进、链格式冻结，生命周期不同不硬耦合。
+ack_overdue 时钟回退保守判未超时（宁可慢一级，不可错一级）。
+反向验证五项精确命中：L2 帧门限 8→20、删 channel 守卫、删 parse
+语义拒载、删回退保守、删 method 已知位守卫。
+
+见证链侧测试总计：**548 + 60 + 175 = 783 断言全过**（另有 S0 295 回归）。
 
 ## 语法检查（占位代码必须能编译）
 

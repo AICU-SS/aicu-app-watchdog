@@ -2,7 +2,7 @@
 
 按 [docs/开发计划-AI具身见证链.md](../docs/开发计划-AI具身见证链.md) 推进。
 **当前状态：S0 已执行；S1-1~S1-4（链式哈希 + CRC-32 + 锚点 + 直写区 + 虚拟总线）
-+ N3 见证记录格式 + N1 升级阶梯已实现**
++ N1 升级阶梯 + N2 移交数据包 + N3 见证记录格式已实现**
 （含自包含 SHA-256，通过主仓黄金向量 KAT v1 对拍；S2、S3 仍为占位）。
 
 ## 目录
@@ -26,6 +26,7 @@
 | 虚拟总线 | `inc/wd_vbus.h` | `src/wd_vbus.c` | S1-4 | ✅ **已实现 + 测试**（seal 唯一写入口；降级只读纪律：锚点缺失→DEGRADED 禁写、提交区损坏→锁死拒 reclaim；verify 双查含洞型） |
 | 见证记录格式 | `inc/wd_record.h` | `src/wd_record.c` | S1-N3 | ✅ **已实现 + 测试**（56B 定长线格式：时钟可信度三态 + 判决核快照定点化 + 算力归因四字段 + 记录 CRC；变长负载；N2 移交包组成单元） |
 | 升级阶梯 | `inc/wd_escalate.h` | `src/wd_escalate.c` | S1-N1 | ✅ **已实现 + 测试**（判据表两级逐级收紧：帧门限 8<20 / 超时 60<120 / 通道 +CALL；通知/应答 44B 定长负载，应答是 append-only 新记录配 notify_seq；住链由调用方经 record+dwregion 完成） |
+| 移交数据包 | `inc/wd_handover.h` | `src/wd_handover.c` | S1-N2 | ✅ **已实现 + 测试**（96B 定长头 + 帧区原样字节；封印双锚 first_prev/last_hash 防抽条截尾；verify 全帧区重放验真；轨迹段 8B/点（hr+rr）；脱离设备可验） |
 | 阈值契约 | `inc/wd_contract.h` | `src/wd_contract.c` | S2-1 | ⚪ 占位 |
 | 双视图 | `inc/wd_view.h` | `src/wd_view.c` | S2-2 | ⚪ 占位 |
 | 取证/年检口 | `inc/wd_svcport.h` | `src/wd_svcport.c` | S3 | ⚪ 占位 |
@@ -177,7 +178,43 @@ ack_overdue 时钟回退保守判未超时（宁可慢一级，不可错一级�
 反向验证五项精确命中：L2 帧门限 8→20、删 channel 守卫、删 parse
 语义拒载、删回退保守、删 method 已知位守卫。
 
-见证链侧测试总计：**548 + 60 + 175 = 783 断言全过**（另有 S0 295 回归）。
+N2 移交数据包（134 项断言；「心率轨迹 + RR + 判决核内部状态 +
+激活时间线 + 通知日志 + 哈希」——团体标准 15 秒四方推送）：
+
+```bash
+cd ../x86-emu
+gcc -std=c11 -Wall -Wextra -Wpedantic -I../firmware/inc \
+    test_s1_handover.c ../firmware/src/wd_handover.c \
+    ../firmware/src/wd_record.c ../firmware/src/wd_escalate.c \
+    ../firmware/src/wd_crc32.c ../firmware/src/wd_dwregion.c \
+    ../firmware/src/wd_anchor.c ../firmware/src/wd_chain.c \
+    ../firmware/src/wd_sha256.c -o test_s1_handover
+./test_s1_handover  # → 134 checks, 0 failures
+```
+
+设计要点：包 = 96B 定长头 + **帧区原样字节**（`wd_dwregion_read_raw_from`
+导出，不重新序列化——「包里看到的 = 链上写的」逐字节一致）。**封印
+双锚**：first_prev_hash（帧区首帧 prev_hash，证明从链上真实位置截起，
+防凭空拼接）+ last_hash（重放末帧 self_hash，证明到此完整，防截尾）——
+只验末端 = 允许抽中段，只验首端 = 允许截尾，双锚缺一不可。verify
+全帧区重放：帧 magic / seq 连续 / 帧尾 CRC / prev_hash 链接 /
+self_hash 重算 / 封印比对 / 末端对齐，抽条（含「删中帧 + 头三字段
+同步伪造 + 头 CRC 重算」的关门用例）与各类篡改全现形。六项数据项
+不重复造格式：轨迹段（8B/点：ts+hr+rr_ms，rr=0=丢峰）住 TELEMETRY
+记录、判决核状态住 ALARM 记录（N3）、通知日志住 NOTIFY 记录（N1）、
+**激活时间线无新格式**（ALARM/NOTIFY/TELEMETRY 按 ts 即时间线——
+两种表示必然漂移）。已知边界（记账）：对连帧 CRC 也同步的全同步
+重构攻击，包内验证无法分辨——「包自洽」≠「与链上位一致」，需锚点
+对拍/签名（S3/N6）。反向验证六项精确命中（删双锚/删帧 CRC/删 seq
+检查/删空段拒载/删 seq_from=0 拒载/删末端对齐）。
+
+帧线格式显式化（N2 前置加固，提交 `a05089f`）：此前 append/replay
+把 `wd_frame_hdr_t` 结构体内存映像直接读写介质（当前恰好无填充，
+但那是运气不是纪律）。现读写一律经显式 put/get（偏移权威在
+`wd_types.h`），`wd_dwregion.c` 加结构体尺寸哨兵断言；移交包验帧
+同此偏移——链格式不挂编译器 ABI。
+
+见证链侧测试总计：**548 + 60 + 175 + 134 = 917 断言全过**（另有 S0 295 回归）。
 
 ## 语法检查（占位代码必须能编译）
 

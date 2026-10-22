@@ -23,6 +23,7 @@
 | 锚点 | `inc/wd_anchor.h` | `src/wd_anchor.c` | S1-3 | ✅ **已实现 + 测试**（双槽 ping-pong + CRC 提交点：数据先落 CRC 后落，撕写必失配回退旧锚点；残留风险 ~2^-32 记账见 TASKS §5） |
 | 直写持久化区 | `inc/wd_dwregion.h` | `src/wd_dwregion.c` | S1-2 | ✅ **已实现 + 测试**（日志结构 append-only；提交点=锚点；锚点路径双强校验 vs 扫描降级；303 断言含掉电矩阵） |
 | 虚拟总线 | `inc/wd_vbus.h` | `src/wd_vbus.c` | S1-4 | ✅ **已实现 + 测试**（seal 唯一写入口；降级只读纪律：锚点缺失→DEGRADED 禁写、提交区损坏→锁死拒 reclaim；verify 双查含洞型） |
+| 见证记录格式 | `inc/wd_record.h` | `src/wd_record.c` | S1-N3 | ✅ **已实现 + 测试**（56B 定长线格式：时钟可信度三态 + 判决核快照定点化 + 算力归因四字段 + 记录 CRC；变长负载；N2 移交包组成单元） |
 | 阈值契约 | `inc/wd_contract.h` | `src/wd_contract.c` | S2-1 | ⚪ 占位 |
 | 双视图 | `inc/wd_view.h` | `src/wd_view.c` | S2-2 | ⚪ 占位 |
 | 取证/年检口 | `inc/wd_svcport.h` | `src/wd_svcport.c` | S3 | ⚪ 占位 |
@@ -124,6 +125,28 @@ broken_seq 精确定位；正常态 reclaim 两类。
 
 见证链侧测试总计：**S1-1 44 + S1-2 303 + S1-4 128 + crc/anchor 73
 = 548 断言全过**（另有 S0 295 回归）。
+
+N3 见证记录格式（60 项断言；记录 = 帧 payload 的应用层结构，
+N1 通知日志 / N2 移交数据包的组成单元）：
+
+```bash
+cd ../x86-emu
+gcc -std=c11 -Wall -Wextra -Wpedantic -I../firmware/inc \
+    test_s1_record.c ../firmware/src/wd_record.c \
+    ../firmware/src/wd_crc32.c ../firmware/src/wd_dwregion.c \
+    ../firmware/src/wd_anchor.c ../firmware/src/wd_chain.c \
+    ../firmware/src/wd_sha256.c -o test_s1_record
+./test_s1_record    # → 60 checks, 0 failures
+```
+
+格式要点：56B 定长（魔数/版本/时钟可信度三态/判决核快照/算力归因
+四字段/CRC）+ 变长负载；**线格式不出现 float**——判决核字段一律
+×100 定点（int16/int32 饱和），杜绝 float ABI 与精度漂移；记录
+CRC 与帧 CRC 分层（记录被搬进移交包后仍可独立验真）。时钟三态
+（TD-3 落地）：UNTRUSTED/EXTRAPOLATED/SYNCED。版本不符拒载
+（WD_ERR_VERSION_MISMATCH，不猜旧布局）。
+
+见证链侧测试总计：**548 + 60 = 608 断言全过**（另有 S0 295 回归）。
 
 ## 语法检查（占位代码必须能编译）
 

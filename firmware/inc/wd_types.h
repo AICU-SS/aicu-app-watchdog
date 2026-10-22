@@ -31,7 +31,8 @@ typedef enum {
     WD_ERR_ANCHOR_MISMATCH  = 6,   /* 锚点与介质内容不一致                 */
     WD_ERR_PERMISSION       = 7,   /* 令牌权限不足（服务口分权）           */
     WD_ERR_APPEND_ONLY      = 8,   /* 试图修改既有记录（违反 append-only） */
-    WD_ERR_DEGRADED         = 9    /* 锚点缺失/损坏，总线降级只读（禁写）  */
+    WD_ERR_DEGRADED         = 9,   /* 锚点缺失/损坏，总线降级只读（禁写）  */
+    WD_ERR_VERSION_MISMATCH = 10   /* 线格式版本不符，拒载（不猜旧布局）   */
 } wd_status_t;
 
 /* 链式哈希长度：SHA-256 截断为 32 字节 */

@@ -4,6 +4,7 @@ x86-emu/test_s0
 x86-emu/test_s1
 x86-emu/test_s1_crc_anchor
 x86-emu/test_s1_dwregion
+x86-emu/test_s1_record
 x86-emu/test_s1_vbus
 x86-emu/main_test
 

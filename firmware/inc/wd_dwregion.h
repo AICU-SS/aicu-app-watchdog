@@ -38,6 +38,9 @@ extern "C" {
 /* 单条 payload 上限（帧必须整体可寻址；read_from 栈缓冲同此尺寸） */
 #define WD_DWREGION_MAX_PAYLOAD 1024u
 
+/* 帧线格式偏移/尺寸的权威定义在 wd_types.h（WD_FRAME_HEAD_SIZE 等）——
+ * 本模块的读写一律经显式序列化，移交包（N2）验帧同此偏移。 */
+
 typedef struct {
     const wd_media_t *media;   /* 底层介质（TF 卡 / MMC） */
     uint32_t base;             /* 本区起始偏移            */
@@ -81,6 +84,18 @@ typedef void (*wd_record_cb)(uint32_t seq, uint32_t ts,
 wd_status_t wd_dwregion_read_from(wd_dwregion_t *reg,
                                   uint32_t from_seq,
                                   wd_record_cb cb, void *user);
+
+/* 顺序导出整帧（帧头 + payload + CRC 原样字节，非重新序列化——
+ * 包里看到的与链上写的逐字节一致）。供 N2 移交数据包打包消费：
+ * 打包只搬运不重写，封印哈希才能对准链上原位。
+ * 与 read_from 同纪律：先全量验链 + 连续性强校验，可疑一概不吐；
+ * frame 指向调用栈缓冲，回调返回即失效，调用方须在回调内拷贝。 */
+typedef void (*wd_frame_raw_cb)(uint32_t seq, uint32_t ts,
+                                const uint8_t *frame, size_t frame_len,
+                                void *user);
+
+wd_status_t wd_dwregion_read_raw_from(wd_dwregion_t *reg, uint32_t from_seq,
+                                      wd_frame_raw_cb cb, void *user);
 
 /* 回收：确认已归档/已上云后整块擦除（NAND 必须按块对齐）
  * 原型口径：仅支持整区回收（upto_seq >= 已写最大 seq），擦后链头归零

@@ -76,6 +76,28 @@ typedef struct {
 #define WD_ANCHOR_MAGIC 0x57444100u   /* 'W','D','A',0x00 */
 
 /* -------------------------------------------------------------------------
+ * 帧线格式（与上面的 wd_frame_hdr_t 对应）
+ * ----------------------------------------------------------------------
+ * ⚠️ 序列化/解析只认此处偏移，不认结构体内存映像：写帧与读帧一律经
+ * 显式 put/get 转换。理由：N2 移交数据包要能脱离设备验帧，链格式
+ * 不能挂在编译器 ABI/结构体填充上（换编译器/字长字节布局不动）。
+ * 布局（84B 定长，全小端）：
+ *   [0,4)   magic      [4,8)   seq        [8,12)  len（payload 字节数）
+ *   [12,16) ts         [16,48) prev_hash  [48,80) self_hash
+ *   [80,84) crc32（覆盖 payload）
+ * 改布局 = 链格式断裂：必须整体拒载旧区，无灰色地带。
+ */
+#define WD_FRAME_HEAD_SIZE 84u
+#define WD_FRAME_OFF_MAGIC 0u
+#define WD_FRAME_OFF_SEQ   4u
+#define WD_FRAME_OFF_LEN   8u
+#define WD_FRAME_OFF_TS    12u
+#define WD_FRAME_OFF_PREV  16u
+#define WD_FRAME_OFF_SELF  48u
+#define WD_FRAME_OFF_CRC   80u
+#define WD_FRAME_CRC_SIZE  4u
+
+/* -------------------------------------------------------------------------
  * 底层介质抽象（由移植层实现，wd_dwregion 调用）
  * ---------------------------------------------------------------------- */
 typedef struct wd_media_s wd_media_t;

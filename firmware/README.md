@@ -1,8 +1,8 @@
 # firmware/ — 固件实现
 
 按 [docs/开发计划-AI具身见证链.md](../docs/开发计划-AI具身见证链.md) 推进。
-**当前状态：S0 已执行；S1-1~S1-3（链式哈希 + 帧 CRC-32 + 锚点）已实现**
-（含自包含 SHA-256，通过主仓黄金向量 KAT v1 对拍；S1-4、S2、S3 仍为占位）。
+**当前状态：S0 已执行；S1-1~S1-4（链式哈希 + CRC-32 + 锚点 + 直写区 + 虚拟总线）已实现**
+（含自包含 SHA-256，通过主仓黄金向量 KAT v1 对拍；S2、S3 仍为占位）。
 
 ## 目录
 
@@ -22,7 +22,7 @@
 | 自包含 CRC-32 | `inc/wd_crc32.h` | `src/wd_crc32.c` | S1-2/3 依赖 | ✅ **已实现 + 测试**（IEEE 802.3 反射式；运行时建表禁凭记忆写常量，检查值 0xCBF43926 锁定） |
 | 锚点 | `inc/wd_anchor.h` | `src/wd_anchor.c` | S1-3 | ✅ **已实现 + 测试**（双槽 ping-pong + CRC 提交点：数据先落 CRC 后落，撕写必失配回退旧锚点；残留风险 ~2^-32 记账见 TASKS §5） |
 | 直写持久化区 | `inc/wd_dwregion.h` | `src/wd_dwregion.c` | S1-2 | ✅ **已实现 + 测试**（日志结构 append-only；提交点=锚点；锚点路径双强校验 vs 扫描降级；303 断言含掉电矩阵） |
-| 虚拟总线 | `inc/wd_vbus.h` | `src/wd_vbus.c` | S1-4 | ⚪ 占位 |
+| 虚拟总线 | `inc/wd_vbus.h` | `src/wd_vbus.c` | S1-4 | ✅ **已实现 + 测试**（seal 唯一写入口；降级只读纪律：锚点缺失→DEGRADED 禁写、提交区损坏→锁死拒 reclaim；verify 双查含洞型） |
 | 阈值契约 | `inc/wd_contract.h` | `src/wd_contract.c` | S2-1 | ⚪ 占位 |
 | 双视图 | `inc/wd_view.h` | `src/wd_view.c` | S2-2 | ⚪ 占位 |
 | 取证/年检口 | `inc/wd_svcport.h` | `src/wd_svcport.c` | S3 | ⚪ 占位 |
@@ -101,6 +101,29 @@ append/sync 的 IO 失败。**本套件抓出并修复一个真设计缺陷**：
 CHAIN_BROKEN 锁死；修正为「序号全局单调不回退，reclaim 只重置链头」。
 反向验证：禁用撕写注入 → 锚点撕写用例精确红；删 open 连续性强校验 →
 洞用例精确红。
+
+S1-4 虚拟总线（128 项断言，降级只读纪律）：
+
+```bash
+cd ../x86-emu
+gcc -std=c11 -Wall -Wextra -Wpedantic -I../firmware/inc \
+    test_s1_vbus.c ../firmware/src/wd_crc32.c \
+    ../firmware/src/wd_anchor.c ../firmware/src/wd_dwregion.c \
+    ../firmware/src/wd_chain.c ../firmware/src/wd_sha256.c \
+    ../firmware/src/wd_vbus.c -o test_s1_vbus
+./test_s1_vbus      # → 128 checks, 0 failures
+```
+
+覆盖：快乐路径；锚点被擦+有帧→降级只读（seal/sync 返 DEGRADED、
+read 可用、reclaim 自愈后可写）；提交区篡改→init 锁死（所有入口
+返 CHAIN_BROKEN，**reclaim 也拒绝——断链是取证对象不是垃圾**）；
+活总线下中段洞→verify CHAIN_BROKEN + broken_seq=0（replay 的
+「坏 magic=写前沿」语义放过的洞由 read_from 连续性强校验现形，
+「擦中段 magic 静默截链」攻击的关门测试）；活总线哈希篡改→
+broken_seq 精确定位；正常态 reclaim 两类。
+
+见证链侧测试总计：**S1-1 44 + S1-2 303 + S1-4 128 + crc/anchor 73
+= 548 断言全过**（另有 S0 295 回归）。
 
 ## 语法检查（占位代码必须能编译）
 

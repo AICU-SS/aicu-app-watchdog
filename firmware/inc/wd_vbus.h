@@ -17,6 +17,13 @@
  *   并不满足 Egress Node 的"不可更改·无策略"（§14.1）。
  *   本阶段只验证语义，物理隔离后置。
  *
+ * 降级只读纪律（S1-4 定）：
+ *   锚点缺失/损坏 → 扫描恢复虽能重放出土链，但"洞 vs 尾"不可分辨
+ *   （无锚点即无提交点，攻击者擦锚点 + 坏中段 magic 可静默截链）。
+ *   故 anchor_ok=0 或 init 失败时总线进入降级只读：seal/sync 返回
+ *   WD_ERR_DEGRADED，read/verify 仍可用（只读不放大风险）；
+ *   显式 reclaim（整区擦除 + 重锚）是唯一的自愈出口。
+ *
  * 阶段：S1-4
  * 上游：aicu-ss/doc/...收敛版 §14.1、§18.6、§19.4
  */
@@ -35,6 +42,8 @@ typedef struct {
     wd_dwregion_t  reg;     /* 记录主体（TF 卡 / NAND）   */
     const wd_small_media_t *anchor_media; /* 锚点（FRAM/MRAM） */
     wd_anchor_t    anchor;  /* 锚点内存镜像              */
+    int            read_only;      /* 1 = 降级只读（禁写）      */
+    wd_status_t    init_error;     /* init 失败时的原因（0=OK） */
 } wd_vbus_t;
 
 /* 初始化：打开持久化区 + 载入锚点 + 一致性校验
@@ -45,8 +54,10 @@ wd_status_t wd_vbus_init(wd_vbus_t *bus,
                          const wd_small_media_t *anchor_media);
 
 /* 上游（传感器/SS 侧）调用：封印一条观测
- * 语义：这是唯一的"写入"入口，且只能追加 */
-wd_status_t wd_vbus_seal(wd_vbus_t *bus, const void *payload, size_t len);
+ * 语义：这是唯一的"写入"入口，且只能追加
+ * ts：调用方提供的时间戳（秒），本模块不猜时间 */
+wd_status_t wd_vbus_seal(wd_vbus_t *bus, uint32_t ts,
+                         const void *payload, size_t len);
 
 /* 同步到持久状态（含锚点原子更新） */
 wd_status_t wd_vbus_sync(wd_vbus_t *bus);
@@ -56,8 +67,12 @@ wd_status_t wd_vbus_sync(wd_vbus_t *bus);
 wd_status_t wd_vbus_read(wd_vbus_t *bus, uint32_t from_seq,
                          wd_record_cb cb, void *user);
 
-/* 自检：全量重放，返回链是否完整 */
+/* 自检：全量重放 + 连续性强校验，返回链是否完整
+ * broken_seq：第一处哈希失配的帧序号（洞型损坏无法定位序号，置 0） */
 wd_status_t wd_vbus_verify(wd_vbus_t *bus, uint32_t *broken_seq);
+
+/* 回收（归档后）：整区擦除 + 重锚 genesis；降级总线由此自愈退出 */
+wd_status_t wd_vbus_reclaim(wd_vbus_t *bus, uint32_t upto_seq);
 
 #ifdef __cplusplus
 }

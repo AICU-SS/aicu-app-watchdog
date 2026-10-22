@@ -23,7 +23,7 @@
 **当前：**
 
 ```
-- [进行中] 小玄子(WorkBuddy) · 2026-10-22 · firmware/inc/wd_crc32.h + src/wd_crc32.c + inc/wd_anchor.h + src/wd_anchor.c + inc/wd_dwregion.h + src/wd_dwregion.c + inc/wd_vbus.h + src/wd_vbus.c + inc/wd_types.h + inc/wd_record.h + src/wd_record.c（N3）+ inc/wd_escalate.h + src/wd_escalate.c（N1/N2）+ x86-emu/fake_media.h + x86-emu/test_s1_crc_anchor.c + x86-emu/test_s1_dwregion.c + x86-emu/test_s1_vbus.c + firmware/README.md + TASKS.md · 执行 A3：S1-2/3/4 + N1/N2/N3 分模块实现，每模块独立 commit + 测试 + 回灌（N4 卡硬件、N5/N6 属 S3，不在本批）
+（空——A3 批次已收工，记录移入 §6）
 ```
 
 ---
@@ -38,7 +38,7 @@ AICU-SS **第一应用锚**：医疗看护域的 ESP32-C6 心率记录设备 + f
 |---|---|---|
 | S0 判决核 / HRM 规范解析 / 可信时间 | ✅ 已落地 | 提交 `4cfff7d`：x86 测试 **295 断言全过**；`firmware/src/wd_physic.c`、`ble_parse.c`、`wd_time.c` |
 | 战略层定稿 + 架构约束复核 | ✅ 已落地 | 提交 `238cf13`：方案阐述 + 证据链汇编，架构约束复核新增 4 条，S1 扩充 N1–N6 |
-| 见证链骨架 | 🟡 S1-1 已实现，其余占位 | 提交 `5b0c3e7`：`wd_chain.c` + `wd_sha256.c` 已实现（x86 测试 44 断言全过，KAT v1 12 向量对拍）；`wd_dwregion.c`/`wd_anchor.c`/`wd_vbus.c`/`wd_contract.c`/`wd_view.c`/`wd_svcport.c` 仍占位 |
+| 见证链骨架 | 🟡 S1-1~S1-4 已实现，S2/S3 占位 | 提交 `6129eda`（CRC-32 + 锚点双槽）+ `496c4bb`（直写持久化区，掉电矩阵）+ `1f53a52`（虚拟总线）：见证链侧测试 **548 断言全过** + 3 项反向验证；`wd_contract.c`/`wd_view.c`/`wd_svcport.c` 仍占位 |
 | 占位规范遵守情况 | ✅ 符合 | 占位返回 `WD_ERR_NOT_IMPLEMENTED`，禁 `WD_OK`、禁空函数体（见各文件头注释） |
 | 对齐宪法版本 | ✅ **已声明（v0.9）** | README 顶部「对齐声明」块：宪法 v0.9（tag `v0.9`=`d281ac2`）+ 对齐层级（第一应用锚·医疗看护域参考实现）+ 技术债清单 TD-1~TD-7（A1，2026-10-22） |
 
@@ -48,7 +48,7 @@ AICU-SS **第一应用锚**：医疗看护域的 ESP32-C6 心率记录设备 + f
 |---|---|---|---|---|
 | A1 | README 顶部补「对齐宪法版本 + 对齐层级」声明 | 待派 | ✅ 已完成 | 格式见 `../CONSTRAINTS.md` §6.2——已落地：对齐 v0.9 + 层级（第一应用锚）+ TD-1~TD-7 技术债清单 |
 | A2 | S1-1 链式哈希实现 | 待派 | ✅ 已完成 | **必须先跑主仓 KAT**（见 §4 第 8 条）——已跑，12/12 通过；x86 测试 44 断言全过；replay 双校验（断链字段 + 封印）均有反向验证 |
-| A3 | 其余 S1 占位模块填充（N1–N6） | 待派 | 🟡 进行中 | S1-2/3 已实现（提交 `6129eda`：CRC-32 + 锚点双槽，测试 73 断言全过 + 反向验证）；S1-2 dwregion 已实现（提交见 §6，303 断言含掉电矩阵，抓出并修复 reclaim 锚点设计缺陷）；S1-4 vbus / N1 / N2 / N3 待办（N4 卡硬件、N5/N6 属 S3，不在本批） |
+| A3 | 其余 S1 占位模块填充（N1–N6） | 待派 | 🟡 进行中 | S1-2/3/4 已实现（提交 `6129eda` CRC-32+锚点 / `496c4bb` dwregion / `1f53a52` vbus；见证链侧 548 断言全过 + 3 项反向验证）；N1/N2/N3 待办（N4 卡硬件、N5/N6 属 S3，不在本批） |
 
 ## 4. 交互协议
 
@@ -101,3 +101,20 @@ AICU-SS **第一应用锚**：医疗看护域的 ESP32-C6 心率记录设备 + f
   技术债清单」。同提交同步：状态表、项目结构、历史记录、收尾行。
   注：CONSTRAINTS.md §6.2 原文在本沙箱不存在（组织根目录文件未随仓库克隆），
   格式按主仓 TASKS M2 验收标准自拟，已如实记入本记录。
+- **2026-10-22**：A3（S1-2/3/4 持久化栈）完工，三个独立提交：`6129eda`（CRC-32 +
+  锚点双槽，73 断言）、`496c4bb`（直写持久化区，303 断言）、`1f53a52`（虚拟总线，128 断言）。
+  新增 `wd_crc32.c`（运行时建表禁凭记忆写常量，检查值 0xCBF43926 锁定）、
+  重写 `wd_anchor.c`（双槽 ping-pong + CRC 提交点：数据先落 CRC 后落，
+  撕写必失配；残留风险 ~2^-32 记账）、重写 `wd_dwregion.c`（提交点语义 =
+  锚点；锚点路径双强校验 vs 扫描降级；首启引导）、重写 `wd_vbus.c`
+  （seal 唯一写入口；降级只读纪律 + 锁死拒 reclaim）、`wd_types.h` 新增
+  `WD_ERR_DEGRADED=9`。新增 `x86-emu/fake_media.h`（RAM 假介质：撕写注入
+  模拟掉电半落盘、io_fail 模拟介质硬故障）+ 三个测试套件。
+  **实现期抓出并修复一个真设计缺陷**：reclaim 原将锚点写成 seq=0，旧槽残留
+  高 seq 在 load 单调规则下胜出 → reclaim 返 OK 但重启即 CHAIN_BROKEN
+  锁死；修正为「序号全局单调不回退，reclaim 只重置链头 + 锚点写空链权威值」
+  （vbus 补重基同口径）。三项反向验证：-DFM_NO_TEAR 禁用撕写 → 锚点撕写
+  用例精确红；删 open 连续性强校验 → 洞用例精确红；删 version 拒载 →
+  version 用例精确红。见证链侧测试总计 548 断言全过（S1-1 44 + 303 + 128
+  + 73），S0 295 回归通过。遗留边界（已写进代码注释）：锚点 ~2^-32 残留
+  风险；帧头元数据（seq/ts）未入链；扫描降级的洞盲区（禁写纪律兜底）。

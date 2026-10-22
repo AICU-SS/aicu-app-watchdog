@@ -16,12 +16,26 @@
  *          不再 latch 到 5 分钟超时。
  *   S0-1  判决核（wd_physic，原 PhysicField）迁入 firmware/。
  *
+ * S1 变更（2026-10-23，对应 docs/开发计划-AI具身见证链.md S1 集成收口）：
+ *   见证链接线：每个新鲜样本经 wd_session 住链（TELEMETRY/ALARM/NOTIFY/
+ *   ACK 四类记录的组装政策全在 firmware/，x86 可测——本 sketch 只做
+ *   介质适配 + 喂数据的薄胶水层）。记录窗口 = 待命窗口（夜间或时间不
+ *   可信；日间解除待命则不记——设备没在看守，不占链上空间）。
+ *   介质布局：SD_MMC 单文件 [锚点双槽 2×52B | 直写区 64KB]；
+ *   FAT 上 erase = 写 0xFF 模式（NAND 语义），掉电半落盘风险记账见
+ *   firmware/README.md 技术债。串口新增 ACK（模拟家属应答通道）与
+ *   RECLAIM（运维自愈）命令，STATUS 增链信息。
+ *
  * ⚠️ 构建注意：本 sketch 用相对路径 include `../../firmware/inc/`，
- * 且 firmware/src/*.c 不会被 Arduino IDE 自动编译——上板构建时需把
- * firmware/src/{wd_physic,ble_parse,wd_time}.c 一并加入编译
+ * 且 firmware/src 下的 .c 不会被 Arduino IDE 自动编译——上板构建时需把
+ * firmware/src/{wd_physic,ble_parse,wd_time,wd_crc32,wd_sha256,wd_chain,
+ * wd_anchor,wd_dwregion,wd_vbus,wd_record,wd_escalate,wd_handover,
+ * wd_session}.c 一并加入编译
  * （PlatformIO 用 src_filter，或复制进 sketch 目录）。
- * ⚠️ 硬件验证状态：BLE 客户端路径未经 bench 验证（无 ESP32 工具链/手环），
- * 待华为手环 9 到货首验；纯逻辑部分已由 x86-emu/test_s0.c 覆盖（291 断言）。
+ * ⚠️ 硬件验证状态：BLE 客户端路径与见证链 SD 路径均未经 bench 验证
+ * （无 ESP32 工具链/手环/SD 模组），待硬件到货首验；纯逻辑部分已由
+ * x86-emu/test_s0.c（291 断言）与 test_s1_*.c（见证链侧 841+ 断言，
+ * 含掉电重启集成用例）覆盖。
  */
 
 #include <WiFi.h>
@@ -34,11 +48,18 @@
 #include <BLEClient.h>
 #include <BLERemoteService.h>
 #include <BLERemoteCharacteristic.h>
+#include <FS.h>
+#include <SD_MMC.h>
 
 #include "../../firmware/inc/wd_types.h"
 #include "../../firmware/inc/wd_physic.h"
 #include "../../firmware/inc/wd_time.h"
 #include "../../firmware/inc/ble_heart_data.h"
+#include "../../firmware/inc/wd_anchor.h"    /* WD_ANCHOR_SLOT_SIZE：锚点双槽布局 */
+#include "../../firmware/inc/wd_record.h"    /* WD_CLOCK_* / WD_REC_TYPE_*         */
+#include "../../firmware/inc/wd_escalate.h"  /* WD_ESC_CHANNEL_* / ACK method      */
+#include "../../firmware/inc/wd_session.h"   /* 见证会话：设备运行期唯一住链路径   */
+#include "../../firmware/inc/wd_sha256.h"    /* 角色身份哈希（明文身份不入链）    */
 
 /* 标准蓝牙心率规范（HRS）标识（16 位短 UUID，库会展开为标准 128 位基 UUID） */
 static const uint16_t HR_SERVICE_UUID16 = 0x180D;
@@ -91,16 +112,16 @@ private:
   bool timeSynced = false;
   unsigned long lastSyncTime = 0;
   const unsigned long SYNC_INTERVAL = 24UL * 3600UL * 1000UL;
-  wd_time_state_t timeState;
-  wd_time_cfg_t timeCfg;
+  wd_time_state_t tsState;
+  wd_time_cfg_t tsCfg;
 
 public:
   void begin() {
-    wd_time_cfg_default(&timeCfg);
-    timeCfg.gmt_offset_sec = (int32_t)configManager.config.gmtOffset_sec;
-    timeCfg.night_start_hour = (int16_t)configManager.config.nightStartHour;
-    timeCfg.night_end_hour = (int16_t)configManager.config.nightEndHour;
-    wd_time_state_init(&timeState);
+    wd_time_cfg_default(&tsCfg);
+    tsCfg.gmt_offset_sec = (int32_t)configManager.config.gmtOffset_sec;
+    tsCfg.night_start_hour = (int16_t)configManager.config.nightStartHour;
+    tsCfg.night_end_hour = (int16_t)configManager.config.nightEndHour;
+    wd_time_state_init(&tsState);
 
     Serial.print(F("WiFi: "));
     Serial.println(configManager.config.ssid);
@@ -132,7 +153,7 @@ public:
     if (timeClient && timeClient->forceUpdate()) {
       /* 把 NTP 结果登记进 wd_time：此后按经过时间外推，超 12h 判不可信 */
       int32_t epoch = (int32_t)timeClient->getEpochTime();
-      if (wd_time_mark_synced(&timeState, epoch, millis()) == WD_OK) {
+      if (wd_time_mark_synced(&tsState, epoch, millis()) == WD_OK) {
         timeSynced = true;
         lastSyncTime = millis();
         Serial.println(F("NTP OK"));
@@ -154,8 +175,12 @@ public:
 
   /* 夜间窗口判定（NIGHT / DAY / UNKNOWN）。UNKNOWN 时调用方应保持待命。 */
   wd_night_state_t nightState() {
-    return wd_time_night_state(&timeState, &timeCfg, millis());
+    return wd_time_night_state(&tsState, &tsCfg, millis());
   }
+
+  /* 见证链时钟口径用：原始状态/配置只读暴露（wd_session 自己推导） */
+  const wd_time_state_t* timeState() { return &tsState; }
+  const wd_time_cfg_t* timeCfg() { return &tsCfg; }
 
   bool timeUntrusted() {
     return nightState() == WD_TIME_UNKNOWN;
@@ -163,7 +188,7 @@ public:
 
   /* 估计时间字符串；不可信返回 "UNTRUSTED"（绝不显示假时间） */
   String getEstimatedTime() {
-    int sec = wd_time_sec_of_day(&timeState, &timeCfg, millis());
+    int sec = wd_time_sec_of_day(&tsState, &tsCfg, millis());
     if (sec < 0) {
       return String(F("UNTRUSTED"));
     }
@@ -181,6 +206,7 @@ public:
  * 发现 0x2A37 → 订阅通知 → 按规范解析。 */
 static volatile int      g_raw_heart_rate = 0;
 static volatile bool     g_new_heart_rate = false;
+static volatile uint16_t g_last_rr_ms = 0;      /* 最近一个 RR 间期（无则 0）  */
 static volatile uint32_t g_parse_errors = 0;    /* 畸形/截断 HRM 包计数 */
 static volatile uint32_t g_contact_lost = 0;    /* 设备报告脱离接触计数 */
 static volatile bool     g_ble_connected = false;
@@ -203,6 +229,8 @@ static void hrmNotifyCallback(BLERemoteCharacteristic* pChar,
     return;
   }
   g_raw_heart_rate = (int)hrm.heart_rate;
+  /* 规范 RR 间期（线上 1/1024 s，已由解析层换算为毫秒）；无 RR 字段记 0 */
+  g_last_rr_ms = (hrm.rr_count > 0u) ? hrm.rr_ms[0] : 0;
   g_new_heart_rate = true;
 }
 
@@ -246,7 +274,7 @@ public:
 class HeartRateClient {
 private:
   unsigned long lastScanTime = 0;
-  const int SCAN_INTERVAL = 5000;         /* 未连接时每 5s 扫一次 */
+  const unsigned long SCAN_INTERVAL = 5000UL;  /* 未连接时每 5s 扫一次 */
   const int SCAN_SECONDS = 3;
   const unsigned long SIM_FEED_INTERVAL = 1000;  /* 模拟心率按 1Hz 喂（对齐真实通知节律）*/
   unsigned long lastSimFeed = 0;
@@ -406,6 +434,285 @@ public:
   uint32_t contactLost() { return g_contact_lost; }
 } heartRateClient;
 
+// ==================== 见证链存储（S1：SD_MMC 介质适配）====================
+/* 布局（SD_MMC 单文件 WITNESS_PATH）：
+ *   [0,               2*WD_ANCHOR_SLOT_SIZE)  锚点双槽（wd_small_media_t）
+ *   [2*WD_ANCHOR_SLOT_SIZE, +WITNESS_REGION)   直写区（wd_media_t）
+ * 记录发射政策（哪些样本成记录、沿迹去重、升级推进、应答配对）全住在
+ * firmware/wd_session.c——本段只是介质适配 + 喂数据的薄胶水层，不含政策。
+ *
+ * FAT 语义差异与记账：
+ *   - erase = 写 0xFF 模式（NAND 语义：scan 把 0xFF 当写前沿）；新建
+ *     文件必须预填 0xFF——FAT 新建文件是全 0，会被 scan 误判为「坏
+ *     magic 写到一半」而看不到空区的写前沿。
+ *   - 掉电原子性：FAT 不保证掉电时半落盘可检测，锚点双槽 + 扫描恢复
+ *     兜底「可检测污染」，但 perceived-written-but-not 窗口比裸分区大。
+ *     产品级应换 raw 分区或掉电安全 FS（见 firmware/README.md 技术债）。
+ *   - 容量：64KB 直写区 ≈ 430 样本@1Hz（每帧约 152B）；NO_SPACE 后
+ *     只读不写，RECLAIM 回收。 */
+#define WITNESS_PATH      "/wit.bin"
+#define WITNESS_REGION    65536u
+#define WITNESS_ANCHOR    (2u * WD_ANCHOR_SLOT_SIZE)
+#define WITNESS_TOTAL     (WITNESS_ANCHOR + WITNESS_REGION)
+
+static wd_session_t g_session;
+static bool         g_witness_ok = false;
+static int          g_witness_init_err = -1;
+static uint32_t     g_judge_cost_ms = 0;   /* 最近一次判决耗时（算力归因）   */
+static uint8_t      g_notify_channels = 0; /* 通知脉冲通道（代表示意用）     */
+static unsigned long g_notify_until = 0;   /* 通知脉冲截止 ms（0 = 无脉冲）  */
+
+/* ---- 介质适配（wd_media_t / wd_small_media_t → Arduino File） ---- */
+typedef struct {
+  File*     file;
+  uint32_t  base;   /* 本介质在文件内的起始偏移（bulk = 锚点区之后）       */
+} sd_ctx_t;
+
+static sd_ctx_t g_sd_bulk_ctx;
+static sd_ctx_t g_sd_small_ctx;
+static File     g_witness_file;
+
+static wd_status_t sd_read_at(sd_ctx_t* c, uint32_t off, void* buf, size_t len)
+{
+  if (!c->file->seek(c->base + off)) {
+    return WD_ERR_IO;
+  }
+  if ((size_t)c->file->read((uint8_t*)buf, len) != len) {
+    return WD_ERR_IO;
+  }
+  return WD_OK;
+}
+
+static wd_status_t sd_bulk_read(void* ctx, uint32_t off, void* buf, size_t len)
+{
+  return sd_read_at((sd_ctx_t*)ctx, off, buf, len);
+}
+
+static wd_status_t sd_write_at(sd_ctx_t* c, uint32_t off, const void* buf,
+                               size_t len)
+{
+  if (!c->file->seek(c->base + off)) {
+    return WD_ERR_IO;
+  }
+  if ((size_t)c->file->write((const uint8_t*)buf, len) != len) {
+    return WD_ERR_IO;
+  }
+  return WD_OK;
+}
+
+static wd_status_t sd_bulk_write(void* ctx, uint32_t off, const void* buf,
+                                 size_t len)
+{
+  return sd_write_at((sd_ctx_t*)ctx, off, buf, len);
+}
+
+/* NAND 语义擦除：写 0xFF 模式（FAT 无块擦除原语） */
+static wd_status_t sd_bulk_erase(void* ctx, uint32_t off, size_t len)
+{
+  sd_ctx_t* c = (sd_ctx_t*)ctx;
+  uint8_t ff[512];
+
+  memset(ff, 0xFF, sizeof(ff));
+  if (!c->file->seek(c->base + off)) {
+    return WD_ERR_IO;
+  }
+  while (len > 0u) {
+    size_t chunk = (len > sizeof(ff)) ? sizeof(ff) : len;
+    if ((size_t)c->file->write(ff, chunk) != chunk) {
+      return WD_ERR_IO;
+    }
+    len -= chunk;
+  }
+  return WD_OK;
+}
+
+static wd_status_t sd_bulk_sync(void* ctx)
+{
+  (void)ctx;
+  g_witness_file.flush();   /* FAT 提交：fsync 语义的最近似物 */
+  return WD_OK;
+}
+
+static wd_status_t sd_small_read(void* ctx, uint32_t off, void* buf, size_t len)
+{
+  return sd_read_at((sd_ctx_t*)ctx, off, buf, len);
+}
+
+static wd_status_t sd_small_write(void* ctx, uint32_t off, const void* buf,
+                                  size_t len)
+{
+  return sd_write_at((sd_ctx_t*)ctx, off, buf, len);
+}
+
+static void witnessAttachMedia(wd_media_t* m, wd_small_media_t* sm)
+{
+  g_sd_bulk_ctx.file  = &g_witness_file;
+  g_sd_bulk_ctx.base  = WITNESS_ANCHOR;
+  g_sd_small_ctx.file = &g_witness_file;
+  g_sd_small_ctx.base = 0u;
+
+  m->read        = sd_bulk_read;
+  m->write       = sd_bulk_write;
+  m->erase       = sd_bulk_erase;
+  m->sync        = sd_bulk_sync;
+  m->ctx         = &g_sd_bulk_ctx;
+  m->capacity    = WITNESS_REGION;
+  m->erase_block = 512u;   /* SD 扇区 */
+  m->write_unit  = 1u;     /* FAT 字节级 */
+
+  sm->read     = sd_small_read;
+  sm->write    = sd_small_write;
+  sm->ctx      = &g_sd_small_ctx;
+  sm->capacity = WITNESS_ANCHOR;
+}
+
+/* 新建文件预填 0xFF（NAND 写前沿语义，见段注） */
+static bool witnessPrefill(uint32_t total)
+{
+  uint8_t ff[512];
+  uint32_t have = (uint32_t)g_witness_file.size();
+  uint32_t remain;
+
+  if (have >= total) {
+    return true;
+  }
+  memset(ff, 0xFF, sizeof(ff));
+  if (!g_witness_file.seek(have)) {
+    return false;
+  }
+  remain = total - have;
+  while (remain > 0u) {
+    size_t chunk = (remain > sizeof(ff)) ? sizeof(ff) : remain;
+    if ((size_t)g_witness_file.write(ff, chunk) != chunk) {
+      return false;
+    }
+    remain -= (uint32_t)chunk;
+  }
+  g_witness_file.flush();
+  return true;
+}
+
+static void witnessBegin()
+{
+  if (!SD_MMC.begin("/sdcard", true)) {   /* 1-bit 模式：兼容无 4-bit 排线的模组 */
+    Serial.println(F("[WIT] SD_MMC mount FAIL - witness chain OFFLINE"));
+    return;
+  }
+  if (!SD_MMC.exists(WITNESS_PATH)) {
+    File f = SD_MMC.open(WITNESS_PATH, FILE_WRITE);   /* 创建 */
+    if (!f) {
+      Serial.println(F("[WIT] create FAIL - witness chain OFFLINE"));
+      return;
+    }
+    f.close();
+  }
+  /* "r+"：读写、不截断、不 append（ESP32 FS 的 FILE_WRITE 带 O_APPEND，
+   * 随机offset写会全部被赶到文件尾——必须用字符串模式显式避开） */
+  g_witness_file = SD_MMC.open(WITNESS_PATH, "r+");
+  if (!g_witness_file) {
+    Serial.println(F("[WIT] open FAIL - witness chain OFFLINE"));
+    return;
+  }
+  if (!witnessPrefill(WITNESS_TOTAL)) {
+    Serial.println(F("[WIT] prefill FAIL - witness chain OFFLINE"));
+    return;
+  }
+
+  wd_media_t m;
+  wd_small_media_t sm;
+  witnessAttachMedia(&m, &sm);
+  /* 错误码透出：CHAIN_BROKEN = 提交区证损锁死；扫描降级不报错但
+   * read_only=1（STATUS 可见，写入返 DEGRADED，RECLAIM 自愈）。 */
+  g_witness_init_err = (int)wd_session_init(&g_session, &m, 0u,
+                                            WITNESS_REGION, &sm);
+  if (g_witness_init_err != WD_OK) {
+    Serial.print(F("[WIT] session init err="));
+    Serial.println(g_witness_init_err);
+    return;
+  }
+  g_witness_ok = true;
+
+  /* 通知对象（启动期配置，不跨重启——与判据表同理，setup 每次重设）。
+   * 明文身份不入链，链上只有 SHA-256 哈希（隐私纪律同 N1）。 */
+  uint8_t h[WD_HASH_LEN];
+  wd_sha256("family", 6u, h);
+  wd_session_set_target(&g_session, 1u, h);
+  wd_sha256("emergency", 9u, h);
+  wd_session_set_target(&g_session, 2u, h);
+
+  wd_session_info_t info;
+  wd_session_get_info(&g_session, &info);
+  Serial.print(F("[WIT] chain head="));
+  Serial.print(info.head_seq);
+  Serial.print(F(" read_only="));
+  Serial.println(info.read_only ? F("YES(degraded)") : F("no"));
+}
+
+/* 链上时间戳口径（喂样本 / 应答共用，单一出处）：外推纪元 + 三态可信度。
+ * 不可信时 ts=0（不写假时间，seq 仍是顺序真相源）。 */
+static void witnessStamp(uint32_t *ts, uint8_t *trust)
+{
+  uint32_t now_ms = (uint32_t)millis();
+  int32_t epoch = wd_time_epoch_est(networkTimeManager.timeState(),
+                                    networkTimeManager.timeCfg(), now_ms);
+  *ts = (epoch < 0) ? 0u : (uint32_t)epoch;
+  *trust = wd_session_clock_trust(networkTimeManager.timeState(),
+                                  networkTimeManager.timeCfg(), now_ms);
+}
+
+/* 每个新鲜样本喂一次（判决核 judge 之后、待命窗口内由调用方调用）。
+ * 时钟口径：样本时刻都是外推值——诚实标 EXTRAPOLATED；不可信时 ts=0
+ * + UNTRUSTED（链上 seq 仍是顺序真相源，不用假时间）。 */
+static void witnessFeedSample(int hr, uint16_t rr_ms)
+{
+  if (!g_witness_ok) {
+    return;
+  }
+  static unsigned long last_err_print = 0;
+
+  wd_session_in_t in;
+  wd_session_out_t out;
+  wd_traj_point_t pt;
+  uint32_t ts;
+  uint8_t trust;
+
+  witnessStamp(&ts, &trust);
+  memset(&in, 0, sizeof(in));
+  in.ts = ts;
+  in.clock_trust = trust;
+  in.attrib_basis = WD_ATTRIB_BASIS_PPG | WD_ATTRIB_BASIS_TIME;
+  in.attrib_time_ms = g_judge_cost_ms;
+  in.attrib_tokens = 0u;    /* 规则判决无词元消耗——诚实零值 */
+  in.field = &g_physic;
+  pt.ts = in.ts;
+  pt.hr = (int16_t)hr;
+  pt.rr_ms = rr_ms;
+  in.traj = &pt;
+  in.traj_n = 1u;
+
+  wd_status_t st = wd_session_update(&g_session, &in, &out);
+  if (st != WD_OK) {
+    /* 写失败不静默，但限流（DEGRADED 时每样本都会失败，10s 一条足够） */
+    if ((uint32_t)(millis() - last_err_print) > 10000u) {
+      last_err_print = millis();
+      Serial.print(F("[WIT] update err="));
+      Serial.println((int)st);
+    }
+    return;
+  }
+  if (out.notify_level > 0u) {
+    /* 通知发射：本地代表示意（真实 APP/SMS/CALL 外发属产品级，
+     * 本原型用 LED/蜂鸣节律区分 + 串口留痕；配对键 notify_seq 在链上） */
+    g_notify_channels = out.notify_channels;
+    g_notify_until = millis() + 3000u;
+    Serial.print(F("[WIT] NOTIFY level="));
+    Serial.print(out.notify_level);
+    Serial.print(F(" ch=0x"));
+    Serial.print(out.notify_channels, HEX);
+    Serial.println(F(" (local indication)"));
+  }
+}
+
 // ==================== 本地提示逻辑（S0-4）====================
 /* 分级判决来自判决核 wd_physic（0 正常 / 1 预警 / 2 高危）；
  * 判决核保证"持续低于阈值 10 帧"才回到 NORMAL，因此 .ino 收到 NORMAL
@@ -550,6 +857,21 @@ public:
     digitalWrite(LED_PIN, HIGH);
     digitalWrite(BUZZER_PIN, LOW);
   }
+  /* 通知代表示意（见证链 NOTIFY 发射时的本地节律，非 S0 报警态）：
+   * CALL 4Hz+蜂鸣点鸣 / SMS 2Hz / APP 1Hz——真实外发通道属产品级 */
+  void indicateNotify(uint8_t channels) {
+    unsigned long now = millis();
+    unsigned long interval = 1000;
+    if ((channels & WD_ESC_CHANNEL_CALL) != 0u) {
+      interval = 250;
+    } else if ((channels & WD_ESC_CHANNEL_SMS) != 0u) {
+      interval = 500;
+    }
+    int state = (now / interval) % 2;
+    digitalWrite(LED_PIN, state);
+    digitalWrite(BUZZER_PIN,
+                 ((channels & WD_ESC_CHANNEL_CALL) != 0u) ? state : LOW);
+  }
 } actuatorManager;
 
 // ==================== 串口命令 ====================
@@ -617,6 +939,12 @@ public:
       ESP.restart();
     } else if (cmd == "SCAN") {
       Serial.println(F("[CMD] Force rescan on next cycle"));
+    } else if (cmd.startsWith("ACK ")) {
+      handleAckCommand(cmd.substring(4));
+    } else if (cmd == "RECLAIM") {
+      handleReclaimCommand();
+    } else if (cmd == "WITNESS") {
+      printWitness();
     } else {
       Serial.println(F("[CMD] Unknown cmd"));
     }
@@ -649,6 +977,125 @@ public:
     }
   }
 
+  /* S1 见证链命令：ACK <FAMILY|EMERGENCY> <APP|SMS|CALL>
+   * 把「谁、用什么方式应答」住上链（哈希身份 + method 位）——应答是
+   * append-only 新记录，配对当前待应答通知（pending_notify_seq）。
+   * 无待应答通知时由会话层拒绝：不伪造无依无据的责任事实。 */
+  void handleAckCommand(String value) {
+    value.trim();
+    int sp = value.indexOf(' ');
+    if (sp < 0) {
+      Serial.println(F("[ACK] usage: ACK FAMILY|EMERGENCY APP|SMS|CALL"));
+      return;
+    }
+    String role = value.substring(0, sp);
+    String method = value.substring(sp + 1);
+    method.trim();
+
+    uint8_t hash[WD_HASH_LEN];
+    if (role == "FAMILY") {
+      wd_sha256("family", 6u, hash);
+    } else if (role == "EMERGENCY") {
+      wd_sha256("emergency", 9u, hash);
+    } else {
+      Serial.println(F("[ACK] role must be FAMILY or EMERGENCY"));
+      return;
+    }
+
+    uint16_t m;
+    if (method == "APP") {
+      m = WD_ESC_ACK_METHOD_APP;
+    } else if (method == "SMS") {
+      m = WD_ESC_ACK_METHOD_SMS;
+    } else if (method == "CALL") {
+      m = WD_ESC_ACK_METHOD_CALL;
+    } else {
+      Serial.println(F("[ACK] method must be APP, SMS or CALL"));
+      return;
+    }
+
+    if (!g_witness_ok) {
+      Serial.println(F("[ACK] witness chain OFFLINE"));
+      return;
+    }
+    uint32_t ts;
+    uint8_t trust;
+    witnessStamp(&ts, &trust);
+    /* 带判决核快照：链上同时留下「应答时刻的判决态」，归因更完整 */
+    wd_status_t st = wd_session_ack(&g_session, ts, trust, hash, m,
+                                    &g_physic);
+    if (st == WD_OK) {
+      Serial.print(F("[ACK] sealed role="));
+      Serial.print(role);
+      Serial.print(F(" method="));
+      Serial.println(method);
+    } else if (st == WD_ERR_INVALID_ARG) {
+      Serial.println(F("[ACK] no pending notify to pair (or bad method)"));
+    } else {
+      Serial.print(F("[ACK] err="));
+      Serial.println((int)st);
+    }
+  }
+
+  /* 回收（运维出口）：整区封印、序号归零重来——降级自愈 / 手动清理。
+   * 序号不回退（全局单调），回收后下一条 = head_seq+1。 */
+  void handleReclaimCommand() {
+    if (!g_witness_ok) {
+      Serial.println(F("[RECLAIM] witness chain OFFLINE"));
+      return;
+    }
+    wd_session_info_t info;
+    wd_session_get_info(&g_session, &info);
+    if (info.head_seq == 0u && info.sealed_total == 0u) {
+      Serial.println(F("[RECLAIM] chain empty - nothing to do"));
+      return;
+    }
+    wd_status_t st = wd_session_reclaim(&g_session, info.head_seq);
+    if (st != WD_OK) {
+      Serial.print(F("[RECLAIM] err="));
+      Serial.println((int)st);
+      return;
+    }
+    wd_session_get_info(&g_session, &info);
+    Serial.print(F("[RECLAIM] done - head_seq="));
+    Serial.print(info.head_seq);
+    Serial.print(F(" sealed_total="));
+    Serial.println(info.sealed_total);
+  }
+
+  void printWitness() {
+    Serial.println(F("\n=== Witness (S1) ==="));
+    if (!g_witness_ok) {
+      Serial.print(F("OFFLINE (init err="));
+      Serial.print(g_witness_init_err);
+      Serial.println(F(") - SD mount/open 失败，记录不落地"));
+      return;
+    }
+    wd_session_info_t i;
+    wd_session_get_info(&g_session, &i);
+    Serial.print(F("head_seq="));
+    Serial.print(i.head_seq);
+    Serial.print(F(" (next="));
+    Serial.print(i.head_seq + 1u);
+    Serial.println(F(")"));
+    Serial.print(F("sealed_total="));
+    Serial.print(i.sealed_total);
+    Serial.print(F(" TEL/ALM/NOT/ACK="));
+    Serial.print(i.n_telemetry);
+    Serial.print('/');
+    Serial.print(i.n_alarm);
+    Serial.print('/');
+    Serial.print(i.n_notify);
+    Serial.print('/');
+    Serial.println(i.n_ack);
+    Serial.print(F("esc_level="));
+    Serial.print(i.esc_level);
+    Serial.print(F(" pending_notify_seq="));
+    Serial.println(i.pending_notify_seq);
+    Serial.print(F("read_only="));
+    Serial.println(i.read_only ? F("YES(degraded)") : F("no"));
+  }
+
   void printHelp() {
     Serial.println(F("\n=== Cmd List ==="));
     Serial.println(F("HELP/STATUS/CONFIG/TIME/WIFI"));
@@ -656,6 +1103,8 @@ public:
     Serial.println(F("ALARM ON/OFF/DISABLE/ENABLE"));
     Serial.println(F("THRESH 120/NIGHT ON/OFF"));
     Serial.println(F("REBOOT/SCAN"));
+    Serial.println(F("ACK FAMILY/EMERGENCY APP/SMS/CALL - witness ack"));
+    Serial.println(F("RECLAIM/WITNESS - witness chain ops"));
   }
 
   void printStatus() {
@@ -704,6 +1153,33 @@ public:
 
     Serial.print(F("WiFi: "));
     Serial.println(WiFi.status() == WL_CONNECTED ? F("OK") : F("Disconnected"));
+
+    /* S1 见证链一行摘要（详见 WITNESS 命令） */
+    if (g_witness_ok) {
+      wd_session_info_t wi;
+      wd_session_get_info(&g_session, &wi);
+      Serial.print(F("Witness: head="));
+      Serial.print(wi.head_seq);
+      Serial.print(F(" sealed="));
+      Serial.print(wi.sealed_total);
+      Serial.print(F(" TEL/ALM/NOT/ACK="));
+      Serial.print(wi.n_telemetry);
+      Serial.print('/');
+      Serial.print(wi.n_alarm);
+      Serial.print('/');
+      Serial.print(wi.n_notify);
+      Serial.print('/');
+      Serial.print(wi.n_ack);
+      Serial.print(F(" esc="));
+      Serial.print(wi.esc_level);
+      Serial.print(F(" pend="));
+      Serial.print(wi.pending_notify_seq);
+      Serial.print(F(" read_only="));
+      Serial.println(wi.read_only ? F("YES(degraded)") : F("no"));
+    } else {
+      Serial.print(F("Witness: OFFLINE err="));
+      Serial.println(g_witness_init_err);
+    }
   }
 
   void autoUpdateStatus() {
@@ -722,7 +1198,7 @@ void setup() {
   Serial.begin(115200);
   delay(1000);
 
-  Serial.println(F("\n=== ESP32-C6 HR recorder (BLE, S0) ==="));
+  Serial.println(F("\n=== ESP32-C6 HR recorder (BLE + witness chain, S0-S1) ==="));
 
   wd_physic_params_default(&g_physic_params);
   /* 用户设定的提示阈值作为判决核的动态阈值基准 θ(0) */
@@ -732,6 +1208,7 @@ void setup() {
   actuatorManager.begin();
   networkTimeManager.begin();
   heartRateClient.begin();
+  witnessBegin();   /* S1：见证链介质适配（SD 失败不影响其余功能） */
 
   Serial.println(F("\nSystem ready! Type HELP for cmds"));
 }
@@ -752,16 +1229,31 @@ void loop() {
 
   /* 4. 判决核（S0-1）：只有新鲜样本进入动力学 */
   if (freshSample) {
+    uint32_t t0 = micros();
     wd_physic_update(&g_physic, currentHR, &g_physic_params);
     wd_physic_judge(&g_physic, &g_physic_params);
+    /* 算力归因：本次判决耗时（向上取整 ms，避免快判决记 0） */
+    g_judge_cost_ms = (uint32_t)((micros() - t0 + 999u) / 1000u);
   }
 
   /* 5. 提示逻辑（S0-4：判决核 NORMAL 即解除） */
   alarmLogicManager.update(armed, timeUntrusted, freshSample,
                            g_physic.alarm_level);
 
-  /* 6. 执行器 */
-  switch (alarmLogicManager.getState()) {
+  /* 5.5 见证链（S1）：待命窗口内每个新鲜样本住链（日间不记——设备
+   * 没在看守，不占链上空间；记录窗口 = 待命窗口） */
+  if (freshSample && armed) {
+    witnessFeedSample(currentHR, g_last_rr_ms);
+  }
+
+  /* 6. 执行器（S1 通知脉冲优先：链上发出通知的 3s 窗口内让位给
+   * indicateNotify 代表示意，过期清零交回状态指示） */
+  if (g_notify_until != 0u && (long)(millis() - g_notify_until) < 0) {
+    actuatorManager.indicateNotify(g_notify_channels);
+  } else {
+    g_notify_until = 0u;
+    g_notify_channels = 0u;
+    switch (alarmLogicManager.getState()) {
     case ALARM_STATE_DISABLED:
       actuatorManager.indicateDisabled();
       break;
@@ -775,6 +1267,7 @@ void loop() {
     case ALARM_STATE_TRIGGERED:
       actuatorManager.triggerAlarm();
       break;
+    }
   }
 
   /* 7. 自动状态输出 */

@@ -2,7 +2,8 @@
 
 按 [docs/开发计划-AI具身见证链.md](../docs/开发计划-AI具身见证链.md) 推进。
 **当前状态：S0 已执行；S1-1~S1-4（链式哈希 + CRC-32 + 锚点 + 直写区 + 虚拟总线）
-+ N1 升级阶梯 + N2 移交数据包 + N3 见证记录格式已实现**
++ N1 升级阶梯 + N2 移交数据包 + N3 见证记录格式 + S1 集成收口（wd_session
+见证会话 + .ino 介质适配）已实现**
 （含自包含 SHA-256，通过主仓黄金向量 KAT v1 对拍；S2、S3 仍为占位）。
 
 ## 目录
@@ -27,6 +28,7 @@
 | 见证记录格式 | `inc/wd_record.h` | `src/wd_record.c` | S1-N3 | ✅ **已实现 + 测试**（56B 定长线格式：时钟可信度三态 + 判决核快照定点化 + 算力归因四字段 + 记录 CRC；变长负载；N2 移交包组成单元） |
 | 升级阶梯 | `inc/wd_escalate.h` | `src/wd_escalate.c` | S1-N1 | ✅ **已实现 + 测试**（判据表两级逐级收紧：帧门限 8<20 / 超时 60<120 / 通道 +CALL；通知/应答 44B 定长负载，应答是 append-only 新记录配 notify_seq；住链由调用方经 record+dwregion 完成） |
 | 移交数据包 | `inc/wd_handover.h` | `src/wd_handover.c` | S1-N2 | ✅ **已实现 + 测试**（96B 定长头 + 帧区原样字节；封印双锚 first_prev/last_hash 防抽条截尾；verify 全帧区重放验真；轨迹段 8B/点（hr+rr）；脱离设备可验） |
+| **见证会话** | `inc/wd_session.h` | `src/wd_session.c` | **S1 集成** | ✅ **已实现 + 测试**（设备运行期唯一住链路径：记录组装政策——哪些样本成记录、ALARM 沿迹去重、升级推进、应答配对；x86 可测，.ino 退化为介质适配 + 喂数据的薄胶水层；841 断言含掉电重启集成） |
 | 阈值契约 | `inc/wd_contract.h` | `src/wd_contract.c` | S2-1 | ⚪ 占位 |
 | 双视图 | `inc/wd_view.h` | `src/wd_view.c` | S2-2 | ⚪ 占位 |
 | 取证/年检口 | `inc/wd_svcport.h` | `src/wd_svcport.c` | S3 | ⚪ 占位 |
@@ -214,7 +216,49 @@ self_hash 重算 / 封印比对 / 末端对齐，抽条（含「删中帧 + 头�
 `wd_types.h`），`wd_dwregion.c` 加结构体尺寸哨兵断言；移交包验帧
 同此偏移——链格式不挂编译器 ABI。
 
-见证链侧测试总计：**548 + 60 + 175 + 134 = 917 断言全过**（另有 S0 295 回归）。
+S1 集成收口（841 项断言；「样本 → 链上记录」的组装政策收进固件，
+x86 可测——设备运行期唯一住链路径）：
+
+```bash
+cd ../x86-emu
+gcc -std=c11 -Wall -Wextra -Wpedantic -I../firmware/inc \
+    test_s1_session.c ../firmware/src/wd_session.c \
+    ../firmware/src/wd_record.c ../firmware/src/wd_escalate.c \
+    ../firmware/src/wd_handover.c ../firmware/src/wd_physic.c \
+    ../firmware/src/wd_vbus.c ../firmware/src/wd_dwregion.c \
+    ../firmware/src/wd_anchor.c ../firmware/src/wd_chain.c \
+    ../firmware/src/wd_crc32.c ../firmware/src/wd_sha256.c \
+    ../firmware/src/wd_time.c -o test_s1_session
+./test_s1_session   # → 841 checks, 0 failures
+```
+
+政策要点（全部经 G1–G7 + 五项反向验证锁定）：
+**记录窗口 = 待命窗口**（日间设备没在看守，不占链上空间）；
+**沿迹去重**（ALARM 只在等级跃迁时记，含首条基线——判据级变化即
+跃迁，即使通知未发）；**升级推进**（evaluate 取最高满足级，超时
+升级不抢跑；「不降级已发出的通知」保守面——pending 挂起期间低级
+判据满足不通知，要重新出发必须先归一）；**应答配对**（配对键
+notify_seq = 将住入的链 seq，全局单调抗重启，可直接定位帧位）；
+**时钟口径**（`wd_session_clock_trust` + `wd_time_epoch_est`：
+不可信 → ts=0 + UNTRUSTED，可信 → 外推纪元 + EXTRAPOLATED——
+样本时刻都是外推值，不借 SYNCED 之名）；**掉电重启**（运行态
+统计归零、升级态从零开始——重启即异常事件，条件仍满足则重新
+通知，漏通知致命；锚点提交过的记录全量重放验真，未提交=未发生）。
+反向验证：删 per-record sync（G5/G7 锚点路径抓）、删沿迹去重、
+删升级推进、删不降级守卫、删 per-level target 守卫——均精确转红；
+删会话层 pending 守卫不变红（`wd_esc_ack_build` 拒 notify_seq==0
+在下层掩盖，两层守卫在当前线格式下不可区分——记账为覆盖边界，
+见 TASKS §6）。
+
+.ino 侧（`esp32c6/rcc14dog/rcc14dog.ino`）只做介质适配 + 喂数据：
+SD_MMC 单文件布局 [锚点双槽 | 直写区 64KB]，串口 ACK/RECLAIM/
+WITNESS 三命令，STATUS 增链摘要。**该 sketch 与 SD 路径未经 bench**
+（无 ESP32 工具链/手环/SD 模组）——纯逻辑由本套件覆盖；另经
+g++ -fsyntax-only + Arduino API 存根头做全文法检查（0 错误 0 警告），
+并借此抓到一处真实编译错误（NetworkTimeManager 成员与新增访问器
+同名）后修复。
+
+见证链侧测试总计：**917 + 841 = 1758 断言全过**（另有 S0 295 回归）。
 
 ## 语法检查（占位代码必须能编译）
 
@@ -245,8 +289,33 @@ gcc -fsyntax-only -std=c11 -Wall -Wextra -Wpedantic -Iinc src/wd_*.c
 
 `esp32c6/rcc14dog/rcc14dog.ino` 用相对 include `../../firmware/inc/` 引用本目录头文件。
 Arduino IDE **不会**自动编译 sketch 目录之外的 `.c` 文件——上板构建时须把
-`src/wd_physic.c`、`src/ble_parse.c`、`src/wd_time.c` 一并加入编译
-（PlatformIO 用 `src_filter`，或复制进 sketch 目录）。
+以下 13 个文件一并加入编译（PlatformIO 用 `src_filter`，或复制进 sketch
+目录）。该清单由 sketch include 闭包 + `.c` 链接闭包实测得出（2026-10-23
+S1 集成收口时逐文件核对：`ble_hrm_parse` 声明在 `ble_heart_data.h` 但
+定义在 `ble_parse.c`，只跟 include 会漏）：
+
+```
+wd_physic.c  ble_parse.c  wd_time.c   wd_crc32.c  wd_sha256.c
+wd_chain.c   wd_anchor.c  wd_dwregion.c  wd_vbus.c
+wd_record.c  wd_escalate.c  wd_handover.c  wd_session.c
+```
+
+## 技术债：SD_MMC/FAT 介质路径（S1 集成收口记账）
+
+`.ino` 的见证链存储走 SD_MMC 单文件（`/wit.bin`，布局 = 锚点双槽 +
+64KB 直写区）。与裸分区/NAND 语义的差异及风险，逐条记账：
+
+- **erase = 写 0xFF 模式**：FAT 无块擦除原语，而扫描恢复把 0xFF 当
+  写前沿。新建 FAT 文件全 0 会被 scan 误判为「坏 magic 写到一半」，
+  因此 `.ino` 首次创建文件后必须预填 0xFF（`witnessPrefill`）。
+- **随机 offset 写必须用 `"r+"` 打开**：ESP32 FS 的 `FILE_WRITE` 带
+  `O_APPEND`，所有 seek 都会被赶到文件尾，破坏帧区顺序写语义。
+- **掉电半落盘窗口比裸分区大**：FAT 不保证掉电时半落盘可检测。
+  锚点双槽 + 扫描恢复兜底「可检测污染」，但 perceived-written-but-not
+  窗口更大。产品级应换 raw 分区或掉电安全 FS。
+- **容量**：64KB 直写区 ≈ 430 样本 @1Hz（每帧约 152B）；NO_SPACE 后
+  只读不写，`RECLAIM` 命令回收（序号全局单调不回退）。
+- **未经 bench**：SD 路径整体未上硬件验证（见 .ino 头注释 ⚠️）。
 
 ## 约束提醒
 

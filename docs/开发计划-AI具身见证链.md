@@ -195,7 +195,7 @@ wd_status_t wd_chain_append(wd_chain_t *ctx, const void *rec, size_t len)
 
 - 本仓是**参考实现**（EXAMPLE），**不是宪法**（`specs/` 在主仓，红线 #1 不动）
 - 本仓验证成功的语义，未来才考虑上升为主仓标准
-- 主仓的 `firmware/ss-balance-v1/` 是天平异常检测；本仓是心率看门狗——**两个应用锚**
+- `SSeed/firmware/ss-balance-v1/`（2026-12-01 由主仓迁出）是天平异常检测；本仓是心率看门狗——**两个应用锚**
 
 ---
 

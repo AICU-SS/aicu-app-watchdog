@@ -11,6 +11,18 @@
 |---|---|---|
 | [01-硬件规格与协议.md](🔵-physical/01-硬件规格与协议.md) | **数据源唯一基准**：为什么不用现成手环、参考 BOM、GATT 契约（HRS `0x180D` + PLX `0x1822`）、字节布局与 SFLOAT 编解码、采样节律、bench 七项检查单、未决项 | `fw/src/ble_parse.c`、`fw/src/ble_spo2.c`、`fw/rcc14dog/*.ino` |
 | [02-模拟器说明书.md](🔵-physical/02-模拟器说明书.md) | **PC C 模拟器 + HTML 模拟器**：2478 断言 / 508 断言 / 编译命令 / 数据喂入方式 / 能模拟 vs 不能模拟的边界 | fw C 源码 / html core/*.js |
+| [pinout-C6.json](🔵-physical/pinout-C6.json) | **L2 pinout 数据** — watchdog BLE Central 零 GPIO（只有调试串口 + LED）| `fw/tools/check_l2.py` 静态校验 |
+
+### 静态校验器（fw/tools/）
+
+| 脚本 | 扫描目标 | 用途 |
+|---|---|---|
+| `check_l3.py` | `fw/src` 目录 | L3 零平台依赖检查（硬平台头文件/函数/反向依赖） |
+| `check_l2.py` | `pinout-*.json` | L2 pinout 规则检查（strapping/flash/重叠/控制器数）|
+
+运行：`python fw/tools/check_l3.py fw/src` / `python fw/tools/check_l2.py doc/🔵-physical/pinout-C6.json`
+
+知识教案：[E12-L2-L3静态校验器设计规范](../../aicu-ss/knowledge/E-案例与实测数据/E12-L2-L3静态校验器设计规范.md)
 
 ## 🟠 判决层（CONTROL：改此章 = 必须同步改 fw）
 

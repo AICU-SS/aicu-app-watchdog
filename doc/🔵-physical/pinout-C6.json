@@ -1,0 +1,26 @@
+{
+  "chip": {
+    "name": "ESP32-C6-QFN40",
+    "total_gpio": 30,
+    "available_gpio": 19,
+    "controllers": {
+      "uart": 2,
+      "spi": 1,
+      "i2c": 1,
+      "i2s": 1,
+      "mcpwm": 1
+    },
+    "reserved": {
+      "strapping": [2, 8, 9, 18, 19],
+      "flash": [29, 30, 31, 32, 33, 34],
+      "usb": [25, 26],
+      "jtag": [20, 21, 22]
+    }
+  },
+  "level_mapping": {
+    "L0_debug_uart": {"tx": 16, "rx": 17},
+    "L0_led": [7],
+    "L5_reserved": []
+  },
+  "notes": "watchdog 是 BLE Central + WiFi — 射频全内部，几乎零 GPIO。只有调试串口和一颗状态 LED。空 Level 让 L2 校验器全绿。"
+}

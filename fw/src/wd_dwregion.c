@@ -2,7 +2,7 @@
  * wd_dwregion.c - 直写持久化区（S1-2）
  *
  * 状态: 已实现（x86 测试见 html/x86-emu/test_s1_dwregion.c）
- * 计划: doc/开发计划-AI具身见证链.md S1-2（N2 派生：帧线格式显式化
+ * 计划: doc/🟠-decision/01-开发计划.md S1-2（N2 派生：帧线格式显式化
  *       与 read_raw_from 整帧导出）
  * 上游: aicu-ss/doc/AICU-SS-AI具身设计路线-收敛版-2026-10-18.md §14.4、§19.1、§19.2
  *

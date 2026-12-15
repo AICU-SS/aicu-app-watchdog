@@ -2,7 +2,7 @@
  * ble_spo2.c - PLX Continuous Measurement（0x2A5E）解析实现
  *
  * 规范依据：Bluetooth SIG Pulse Oximeter Service 1.0.1
- * 数据源：自制 DIY 生命体征设备（doc/DIY生命体征设备-规格与协议.md）
+ * 数据源：自制 DIY 生命体征设备（doc/🔵-physical/01-硬件规格与协议.md）
  *
  * 三条实现纪律：
  *   1) 不信长度：每个声明存在的字段都先验剩余字节，缺一字节即整包拒收，

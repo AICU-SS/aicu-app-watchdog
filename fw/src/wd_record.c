@@ -2,7 +2,7 @@
  * wd_record.c - 见证记录格式（N3）
  *
  * 状态: 已实现（x86 测试见 html/x86-emu/test_s1_record.c）
- * 计划: doc/开发计划-AI具身见证链.md N3（S1 扩充需求）
+ * 计划: doc/🟠-decision/01-开发计划.md N3（S1 扩充需求）
  * 上游: 同上 N1/N2/N3；时钟三态口径见 wd_time.h 调用方策略
  *
  * 线格式偏移写死（OFF_* 宏），总数由 _Static_assert 锁定为

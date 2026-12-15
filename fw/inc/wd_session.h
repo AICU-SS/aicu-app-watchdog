@@ -53,7 +53,7 @@
  *
  * 阶段：S1 集成（依赖 wd_vbus / wd_record / wd_escalate / wd_handover
  *       轨迹段 / wd_physic 判决场 / wd_time 可信度映射）
- * 上游：doc/开发计划-AI具身见证链.md S1 验收——「连续写入 N 条后
+ * 上游：doc/🟠-decision/01-开发计划.md S1 验收——「连续写入 N 条后
  *       断电，重启后链式哈希校验通过」正是本模块铺的集成路径
  */
 #ifndef WD_SESSION_H

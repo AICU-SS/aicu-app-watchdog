@@ -19,7 +19,7 @@
  *
  * 阶段：S1-N3（依赖 wd_crc32；记录 CRC 保护记录自身完整性，使其被
  *       搬进移交数据包（N2）后仍可独立验真）
- * 上游：doc/开发计划-AI具身见证链.md N1/N2/N3
+ * 上游：doc/🟠-decision/01-开发计划.md N1/N2/N3
  */
 
 #ifndef WD_RECORD_H

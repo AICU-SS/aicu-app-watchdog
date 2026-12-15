@@ -8,7 +8,7 @@
  *       1) NTP 同步成功后，按经过时间外推当前小时（回绕安全）；
  *       2) 从未同步 / 外推超期 → 时间不可信（UNKNOWN），不猜。
  * 阶段：S0-3
- * 上游：doc/开发计划-AI具身见证链.md S0-3；.ino NetworkTimeManager
+ * 上游：doc/🟠-decision/01-开发计划.md S0-3；.ino NetworkTimeManager
  *
  * 调用方策略（本项目判据：漏检致命 > 误报可容忍，见战略定位文档 §2.2）：
  *   UNKNOWN → 设备保持待命（armed），但所有记录打 time_untrusted 标记——

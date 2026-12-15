@@ -9,7 +9,7 @@
  * 在测试中锁定——表错一位即失配。
  *
  * 阶段：S1-2/S1-3 基础设施（wd_dwregion / wd_anchor 依赖）
- * 上游：doc/开发计划-AI具身见证链.md S1（帧格式 CRC32 字段）
+ * 上游：doc/🟠-decision/01-开发计划.md S1（帧格式 CRC32 字段）
  */
 #ifndef WD_CRC32_H
 #define WD_CRC32_H

@@ -2,7 +2,7 @@
  * wd_sha256.c - 自包含 SHA-256（FIPS 180-4）
  *
  * 状态: 已实现（x86 测试见 html/x86-emu/test_s1.c：主仓 KAT v1 全向量 + 分块边界）
- * 计划: doc/开发计划-AI具身见证链.md S1-1
+ * 计划: doc/🟠-decision/01-开发计划.md S1-1
  *
  * KAT 纪律（TASKS §4 第 8 条）：初始常量与 K 表**不得凭记忆书写**——
  * 本实现的每个常量都在 html/x86-emu/test_s1.c 中以主仓黄金测试向量

@@ -2,7 +2,7 @@
  * wd_chain.c - 链式哈希（S1-1）
  *
  * 状态: 已实现（x86 测试见 html/x86-emu/test_s1.c）
- * 计划: doc/开发计划-AI具身见证链.md S1-1
+ * 计划: doc/🟠-decision/01-开发计划.md S1-1
  * 上游: aicu-ss/doc/AICU-SS-AI具身设计路线-收敛版-2026-10-18.md §14.4、§19.2
  *
  * 职责：h_n = H(h_{n-1} || payload_n)（H = SHA-256，wd_sha256）

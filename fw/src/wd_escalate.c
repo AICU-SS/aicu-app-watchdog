@@ -2,7 +2,7 @@
  * wd_escalate.c - 升级阶梯（N1）
  *
  * 状态: 已实现（x86 测试见 html/x86-emu/test_s1_escalate.c）
- * 计划: doc/开发计划-AI具身见证链.md N1
+ * 计划: doc/🟠-decision/01-开发计划.md N1
  *
  * 默认表的两级（逐级收紧，L2 相对 L1）：
  *   L1 通知：alarm>=1、持续>=20 帧、APP|SMS、等应答 120s

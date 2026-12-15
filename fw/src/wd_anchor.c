@@ -2,7 +2,7 @@
  * wd_anchor.c - 锚点（S1-3）
  *
  * 状态: 已实现（x86 测试见 html/x86-emu/test_s1_region.c）
- * 计划: doc/开发计划-AI具身见证链.md S1-3
+ * 计划: doc/🟠-decision/01-开发计划.md S1-3
  * 上游: aicu-ss/doc/AICU-SS-AI具身设计路线-收敛版-2026-10-18.md §18.4、§19.3
  *
  * 双槽 ping-pong + CRC 提交点，策略与残留风险见 wd_anchor.h 头注释。

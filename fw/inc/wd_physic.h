@@ -7,7 +7,7 @@
  *       S0-4（解除逻辑）
  * 上游：aicu-ss/doc/AICU-SS-AI具身设计路线-收敛版-2026-10-18.md §16
  *      （原 PhysicField 结构体是宪法数学模型 θ(t)=a+b·w(t)+c·u(t) 的四项同源原型）
- * 计划：doc/开发计划-AI具身见证链.md S0-1 / S0-4
+ * 计划：doc/🟠-decision/01-开发计划.md S0-1 / S0-4
  *
  * 历史：原 algorithm/physical_algorithm.h（struct PhysicField / phy_* 函数）。
  *       S0-1 迁入 fw/ 并改名；域外引用（主仓 README、战略定位文档 §1.1）

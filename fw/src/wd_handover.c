@@ -2,7 +2,7 @@
  * wd_handover.c - 移交数据包（N2）
  *
  * 状态: 已实现（x86 测试见 html/x86-emu/test_s1_handover.c）
- * 计划: doc/开发计划-AI具身见证链.md N2
+ * 计划: doc/🟠-decision/01-开发计划.md N2
  *
  * 实现要点：
  *   - 帧区不重新序列化：打包只搬运链上原样帧字节，封印才对得准原位；

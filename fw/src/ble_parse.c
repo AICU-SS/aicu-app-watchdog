@@ -2,7 +2,7 @@
  * ble_parse.c - BLE 心率测量解析（S0-2）
  *
  * 状态: 已实现（x86 测试见 html/x86-emu/test_s0.c）
- * 计划: doc/开发计划-AI具身见证链.md S0-2
+ * 计划: doc/🟠-decision/01-开发计划.md S0-2
  * 上游: Bluetooth SIG Heart Rate Service 1.0（0x2A37）
  *
  * 严格解析：任何"声明了字段但长度不够"的包一律拒绝，绝不按长度猜。

@@ -2,7 +2,7 @@
  * wd_session.c - 见证会话（S1 集成层）
  *
  * 状态: 已实现（x86 测试见 html/x86-emu/test_s1_session.c）
- * 计划: doc/开发计划-AI具身见证链.md S1 验收（集成路径）
+ * 计划: doc/🟠-decision/01-开发计划.md S1 验收（集成路径）
  *
  * 组合而非继承：vbus（写总线）+ escalate（判据表与负载）+ record
  * （线格式）+ traj（轨迹段）。本模块只定义「什么时刻发什么记录」

@@ -6,14 +6,14 @@
  * （血氧只记录不判决）；心率超出用户自设范围时本地声光提示。
  * 不宣称任何医疗用途（诊断/监护/筛查/预警）——宣称纪律见 README.md。
  *
- * 数据源换代（2026-12-15，见 doc/DIY生命体征设备-规格与协议.md）：
+ * 数据源换代（2026-12-15，见 doc/🔵-physical/01-硬件规格与协议.md）：
  *   现成手环路线全部放弃（小米手环 5 广播无心率值；华为手环 9 行为
  *   不可控且无血氧通道）。改由自建设备按标准 BLE 报心率 + 血氧，
  *   本 sketch 仍是 GATT 客户端，只是多订阅一个 PLX 通道。
  *   新增 ble_spo2（PLX 0x2A5E 解析，51 断言）；血氧为可选通道，
  *   设备不提供 0x1822 时降级 unsupported，不影响心率。
  *
- * S0 变更（2026-10-18，对应 doc/开发计划-AI具身见证链.md）：
+ * S0 变更（2026-10-18，对应 doc/🟠-decision/01-开发计划.md）：
  *   S0-2  废弃「猜字节」心率解析：BLE scanner 听广播取心率 → GATT 客户端
  *          （扫描→连接→订阅 0x2A37 通知），解析全部委托 ble_hrm_parse
  *          （Bluetooth SIG HRS 规范）。厂商私有数据一律拒绝，绝不猜。
@@ -24,7 +24,7 @@
  *          不再 latch 到 5 分钟超时。
  *   S0-1  判决核（wd_physic，原 PhysicField）迁入 fw/。
  *
- * S1 变更（2026-10-23，对应 doc/开发计划-AI具身见证链.md S1 集成收口）：
+ * S1 变更（2026-10-23，对应 doc/🟠-decision/01-开发计划.md S1 集成收口）：
  *   见证链接线：每个新鲜样本经 wd_session 住链（TELEMETRY/ALARM/NOTIFY/
  *   ACK 四类记录的组装政策全在 fw/，x86 可测——本 sketch 只做
  *   介质适配 + 喂数据的薄胶水层）。记录窗口 = 待命窗口（夜间或时间不
@@ -71,7 +71,7 @@
 #include "../inc/wd_sha256.h"    /* 角色身份哈希（明文身份不入链）    */
 
 /* 数据源契约（2026-12-15 起）：自制 DIY 生命体征设备，
- * 规格见 doc/DIY生命体征设备-规格与协议.md。
+ * 规格见 doc/🔵-physical/01-硬件规格与协议.md。
  *
  * 心率走标准蓝牙心率规范（HRS）；血氧走 Bluetooth SIG Pulse Oximeter
  * Service（PLX）。两者都是已采纳标准，因此任何符合规格的设备都能接——
@@ -221,7 +221,7 @@ public:
  * 小米手环不广播心率，厂商数据里"第一个落在 40-220 的字节"不是心率。
  * 现改为 GATT 客户端：扫描（名称前缀匹配 / 广播含 0x180D / 广播含 0x1822）
  * → 连接 → 发现 0x2A37（心率，必需）与 0x2A5E（血氧，可选）→ 订阅通知
- * → 按规范解析。DIY 设备契约见 doc/DIY生命体征设备-规格与协议.md。 */
+ * → 按规范解析。DIY 设备契约见 doc/🔵-physical/01-硬件规格与协议.md。 */
 static volatile int      g_raw_heart_rate = 0;
 static volatile bool     g_new_heart_rate = false;
 static volatile uint16_t g_last_rr_ms = 0;      /* 最近一个 RR 间期（无则 0）  */

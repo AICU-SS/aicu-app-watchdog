@@ -2,7 +2,7 @@
  * wd_physic.c - 判决核（PhysicField 迁入版）
  *
  * 状态: 已实现（S0-1/S0-4，x86 测试见 html/x86-emu/test_s0.c）
- * 计划: doc/开发计划-AI具身见证链.md S0-1 / S0-4
+ * 计划: doc/🟠-decision/01-开发计划.md S0-1 / S0-4
  * 上游: aicu-ss/doc/AICU-SS-AI具身设计路线-收敛版-2026-10-18.md §16
  *
  * 迁移说明：由 algorithm/physical_algorithm.c 迁入。相对原实现的改动：

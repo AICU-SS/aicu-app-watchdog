@@ -50,9 +50,21 @@ SESSION  := src/wd_session.o
 ENDPOINT := src/wd_bus_endpoint.o
 ADAPTER  := src/wd_anchor_backend.o
 
-.PHONY: all testall testrun clean seal_equiv endpoint help
+.PHONY: all testall testrun check clean seal_equiv endpoint help
 
 all: testall
+
+# ---- 静态校验（E12 规范）---------------------------------------------------
+# L3 shared/ 零平台依赖 + L2 pinout 规则
+# 要求本地有 python3；CI 环境 apt install python3 即可
+check:
+	@echo "🔍 L3 shared/ 零平台依赖校验 (E12 §1)..."
+	@python3 tools/check_l3.py src/ || (echo "❌ L3 FAIL" && exit 1)
+	@echo "✅ L3 ALL GREEN"
+	@echo "🔍 L2 pinout 规则校验 (E12 §2)..."
+	@python3 tools/check_l2.py ../doc/🔵-physical/pinout-C6.json || (echo "❌ L2 FAIL" && exit 1)
+	@echo "✅ L2 ALL GREEN"
+	@echo "✅ E12 静态校验全绿"
 
 # ---- 单测目标 --------------------------------------------------------------
 test_s0: tests/test_s0.o $(PHYSIC) $(BLE) $(TIME)

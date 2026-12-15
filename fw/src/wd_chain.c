@@ -5,7 +5,8 @@
  * 计划: doc/🟠-decision/01-开发计划.md S1-1
  * 上游: aicu-ss/doc/AICU-SS-AI具身设计路线-收敛版-2026-10-18.md §14.4、§19.2
  *
- * 职责：h_n = H(h_{n-1} || payload_n)（H = SHA-256，wd_sha256）
+ * 职责：h_n = H(h_{n-1} || payload_n)（H = SHA-256；内核主仓 impl/crypto/sha256，
+ *       链式入口主仓 impl/seal/aicu_seal_chain_hash——治理轮已切，见下）
  *       任意一条历史记录被修改，其后所有哈希全部失配 → 篡改可检测。
  *
  * 语义约定（S1-1 定）：
@@ -31,7 +32,8 @@
 
 #include "wd_chain.h"
 
-#include "wd_sha256.h"
+#include "aicu_seal.h"   /* 主仓 impl/seal 抄本：aicu_seal_chain_hash（唯一链式内核入口） */
+#include "sha256.h"      /* 主仓 impl/crypto 抄本：仅在 replay 分块读时需要流式接口 */
 #include "wd_types.h"
 
 #include <string.h>
@@ -55,16 +57,21 @@ static wd_status_t hash_equal(const uint8_t a[WD_HASH_LEN], const uint8_t b[WD_H
     return (diff == 0u) ? WD_OK : WD_ERR_CHAIN_BROKEN;
 }
 
-/* h = H(prev || payload) */
+/* h = H(prev || payload)
+ *
+ * 治理轮（2026-12-15）：内核从自研 wd_sha256 换成主仓 aicu_seal_chain_hash。
+ * 该内核内部同样做 sha256(prev[32] || body)，prev==NULL 视为全零 genesis，
+ * 与本层原语义逐字节等价（证据：tests/test_seal_equivalent.c 的 golden 对拍
+ * ——golden 由换内核**之前**的旧实现产出，换后必须一字不变）。 */
 static void chain_step(const uint8_t prev[WD_HASH_LEN], const void *payload,
                        size_t len, uint8_t out[WD_HASH_LEN])
 {
-    wd_sha256_ctx ctx;
-
-    wd_sha256_init(&ctx);
-    wd_sha256_update(&ctx, prev, WD_HASH_LEN);
-    wd_sha256_update(&ctx, payload, len);
-    wd_sha256_final(&ctx, out);
+    int rc = aicu_seal_chain_hash(prev, (const uint8_t *)payload, len, out);
+    /* 入参均由本层保证（payload/len 一致、out 非空），失败不可达；
+     * 真出现则输出全零，后续 verify 必然失配——宁可红不可静默放行。 */
+    if (rc != AICU_SEAL_OK) {
+        memset(out, 0, WD_HASH_LEN);
+    }
 }
 
 wd_status_t wd_chain_init(wd_chain_t *ctx)
@@ -139,26 +146,32 @@ wd_status_t wd_chain_replay(const wd_media_t *media, uint32_t start_offset,
             }
             return WD_ERR_CHAIN_BROKEN;
         }
-        /* payload 逐 64B 块流式喂 SHA-256（不要求介质连续可寻址） */
+        /* payload 逐 64B 块流式喂 SHA-256（不要求介质连续可寻址）
+         *
+         * 为什么这里不调 aicu_seal_chain_hash：主仓封印内核是**一次性 body 接口**
+         * （需要连续内存），而 replay 必须分块读介质、payload 长度不设上限。
+         * 故此处直接用同一颗内核（主仓 sha256）的流式入口，
+         * prev[32] || chunk... 的字节流与一次性接口完全相同（等价性由
+         * tests/test_seal_equivalent.c [A2] 流式/一次性对拍钉住）。 */
         {
             uint8_t chunk[64];
             uint32_t remain = len;
             uint32_t poff = off + WD_FRAME_HEAD_SIZE;
-            wd_sha256_ctx ctx;
+            sha256_ctx_t ctx;
 
-            wd_sha256_init(&ctx);
-            wd_sha256_update(&ctx, prev, WD_HASH_LEN);
+            sha256_init(&ctx);
+            sha256_update(&ctx, prev, WD_HASH_LEN);
             while (remain > 0) {
                 uint32_t take = (remain > (uint32_t)sizeof(chunk)) ? (uint32_t)sizeof(chunk) : remain;
                 st = media->read(media->ctx, poff, chunk, (size_t)take);
                 if (st != WD_OK) {
                     return WD_ERR_IO;
                 }
-                wd_sha256_update(&ctx, chunk, (size_t)take);
+                sha256_update(&ctx, chunk, (size_t)take);
                 poff += take;
                 remain -= take;
             }
-            wd_sha256_final(&ctx, got);
+            sha256_final(&ctx, got);
         }
         if (hash_equal(got, fh + WD_FRAME_OFF_SELF) != WD_OK) {
             if (broken_seq != NULL) {

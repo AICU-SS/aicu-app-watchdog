@@ -1,12 +1,12 @@
 /*
  * wd_handover.c - 移交数据包（N2）
  *
- * 状态: 已实现（x86 测试见 html/x86-emu/test_s1_handover.c）
+ * 状态: 已实现（单元测试见 fw/tests/test_s1_handover.c）
  * 计划: doc/🟠-decision/01-开发计划.md N2
  *
  * 实现要点：
  *   - 帧区不重新序列化：打包只搬运链上原样帧字节，封印才对得准原位；
- *   - 重放验链复用帧线格式偏移（wd_types.h）与 wd_crc32/wd_sha256，
+ *   - 重放验链复用帧线格式偏移（wd_types.h）与 wd_crc32/aicu_seal_chain_hash，
  *     不 import wd_chain_replay——那是介质流式版，这里是内存版；
  *   - 封印双锚（first_prev_hash / last_hash）在 build 时从帧区推导
  *     写入，verify 时重新推导与包头声明值比对——头被改或帧被换都会
@@ -16,7 +16,7 @@
 #include "wd_handover.h"
 
 #include "wd_crc32.h"
-#include "wd_sha256.h"
+#include "aicu_seal.h"   /* 主仓 impl/seal 抄本：aicu_seal_chain_hash（唯一链式内核入口） */
 #include "wd_types.h"
 
 #include <string.h>
@@ -175,7 +175,6 @@ static wd_status_t replay_frames(const uint8_t *frames, size_t frames_len,
         uint32_t len = get_u32(fh + WD_FRAME_OFF_LEN);
         uint32_t crc = get_u32(fh + WD_FRAME_OFF_CRC);
         uint8_t got[WD_HASH_LEN];
-        wd_sha256_ctx ctx;
 
         if (frames_len - off < WD_FRAME_HEAD_SIZE) {
             return WD_ERR_INVALID_ARG; /* 帧头被截断 */
@@ -202,11 +201,12 @@ static wd_status_t replay_frames(const uint8_t *frames, size_t frames_len,
         if (memcmp(fh + WD_FRAME_OFF_PREV, prev, WD_HASH_LEN) != 0) {
             return WD_ERR_CHAIN_BROKEN;
         }
-        /* 校验二：重算 self_hash 与帧内封印比对 */
-        wd_sha256_init(&ctx);
-        wd_sha256_update(&ctx, prev, WD_HASH_LEN);
-        wd_sha256_update(&ctx, fh + WD_FRAME_HEAD_SIZE, len);
-        wd_sha256_final(&ctx, got);
+        /* 校验二：重算 self_hash 与帧内封印比对
+         * 治理轮起统一走主仓链式内核 aicu_seal_chain_hash（原 wd_sha256 已删）。
+         * 包内 payload 已在内存连续（fh 指向整帧缓冲），故可用一次性接口。 */
+        if (aicu_seal_chain_hash(prev, fh + WD_FRAME_HEAD_SIZE, len, got) != AICU_SEAL_OK) {
+            return WD_ERR_INVALID_ARG;
+        }
         if (memcmp(got, fh + WD_FRAME_OFF_SELF, WD_HASH_LEN) != 0) {
             return WD_ERR_CHAIN_BROKEN;
         }

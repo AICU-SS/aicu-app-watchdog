@@ -1,20 +1,30 @@
-# x86 测试构建产物
-html/x86-emu/*.exe
-html/x86-emu/test_s0
-html/x86-emu/test_s1
-html/x86-emu/test_s1_crc_anchor
-html/x86-emu/test_s1_dwregion
-html/x86-emu/test_s1_record
-html/x86-emu/test_s1_escalate
-html/x86-emu/test_s1_handover
-html/x86-emu/test_s1_vbus
-html/x86-emu/test_s1_session
-html/x86-emu/test_s1_spo2
-html/x86-emu/main_test
-
-# 固件构建产物
+# ---- 固件构建产物（fw/Makefile）----
 fw/build/
 *.o
+# 测试可执行（Windows 加 .exe；Linux 无后缀）
+fw/test_s0
+fw/test_s1
+fw/test_s1_crc_anchor
+fw/test_s1_dwregion
+fw/test_s1_record
+fw/test_s1_escalate
+fw/test_s1_handover
+fw/test_s1_vbus
+fw/test_s1_session
+fw/test_spo2
+fw/main_test
+fw/seal_equiv
+fw/anchor_backend
+fw/endpoint
+fw/test_*.exe
+fw/main_test.exe
+fw/seal_equiv.exe
+fw/anchor_backend.exe
+fw/endpoint.exe
 
-# 临时脚本
+# ---- Web 调试台（html/）----
+html/node_modules/
+html/**/*.log
+
+# ---- 临时脚本 ----
 _tmp_*.ps1

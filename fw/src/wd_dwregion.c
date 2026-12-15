@@ -26,7 +26,7 @@
 #include "wd_dwregion.h"
 
 #include "wd_crc32.h"
-#include "wd_sha256.h"
+#include "aicu_seal.h"   /* 主仓 impl/seal 抄本：aicu_seal_chain_hash（唯一链式内核入口） */
 #include "wd_types.h"
 
 #include <string.h>
@@ -260,12 +260,12 @@ wd_status_t wd_dwregion_append(wd_dwregion_t *reg, uint32_t ts,
     fr_put_u32(fh + WD_FRAME_OFF_TS, ts);
     memcpy(fh + WD_FRAME_OFF_PREV, reg->chain.head, WD_HASH_LEN);
     {
-        /* self_hash = H(prev || payload)，与 wd_chain_append 同构造 */
-        wd_sha256_ctx ctx;
-        wd_sha256_init(&ctx);
-        wd_sha256_update(&ctx, reg->chain.head, WD_HASH_LEN);
-        wd_sha256_update(&ctx, payload, len);
-        wd_sha256_final(&ctx, fh + WD_FRAME_OFF_SELF);
+        /* self_hash = H(prev || payload)，与 wd_chain_append 同构造；
+         * 治理轮起统一走主仓链式内核 aicu_seal_chain_hash（原 wd_sha256 已删） */
+        if (aicu_seal_chain_hash(reg->chain.head, payload, len,
+                                 fh + WD_FRAME_OFF_SELF) != AICU_SEAL_OK) {
+            return WD_ERR_INVALID_ARG;
+        }
     }
     fr_put_u32(fh + WD_FRAME_OFF_CRC, wd_crc32(payload, len));
 

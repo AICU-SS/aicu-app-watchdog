@@ -38,7 +38,8 @@ AICU-SS **第一应用锚**（2026-12-14 归档 → 2026-12-15 解除归档）�
 |---|---|---|
 | S0 判决核 / HRM 规范解析 / 可信时间 | ✅ 已落地 | 提交 `4cfff7d`：x86 测试 **295 断言全过**；`fw/src/wd_physic.c`、`ble_parse.c`、`wd_time.c` |
 | 战略层定稿 + 架构约束复核 | ✅ 已落地 | 提交 `238cf13`：方案阐述 + 证据链汇编，架构约束复核新增 4 条，S1 扩充 N1–N6 |
-| PLX 血氧解析（DIY 数据源） | ✅ 已落地（2026-12-15） | `fw/src/ble_spo2.c` + `html/x86-emu/test_spo2.c`：**51 断言全过**；`.ino` 已订阅 `0x2A5E` 并在 STATUS 输出血氧三态 |
+| PLX 血氧解析（DIY 数据源） | ✅ 已落地（2026-12-15） | `fw/src/ble_spo2.c` + `fw/tests/test_spo2.c`：**51 断言全过**；`.ino` 已订阅 `0x2A5E` 并在 STATUS 输出血氧三态 |
+| 固件层解耦（2026-12-15 治理轮） | ✅ 已落地 | `inc/` 扁平化进 `fw/src/`；主仓 `impl/`+`specs/` 抄本 8 个 + `.vendor/impl.lock`（`verify` → `VERIFY OK (29 mappings)`）；自研 `wd_sha256` 删除、链内核换 `aicu_seal_chain_hash`（golden 对拍 35 断言）；新增 `wd_anchor_backend`（锚点契约适配，54 断言）+ `wd_bus_endpoint`（bridge 层，50 断言）；`fw/Makefile` 统一构建。**全量 2243 断言全绿**，见 §6 |
 | 见证链骨架 | 🟡 S1-1~S1-4 + N1/N2/N3 + S1 集成收口已实现，S2/S3 占位 | 提交 `6129eda`（CRC-32 + 锚点双槽）+ `496c4bb`（直写持久化区，掉电矩阵）+ `b3a6807`（虚拟总线）+ `2fba329`（N1 升级阶梯）+ `675be11`（N2 移交数据包）+ `a05089f`（帧线格式显式化）+ `ced63f9`（wd_session 见证会话）+ `0a2270b`（.ino 接线）：见证链侧测试 **1758 断言全过** + 19 项反向验证；`wd_contract.c`/`wd_view.c`/`wd_svcport.c` 仍占位 |
 | 占位规范遵守情况 | ✅ 符合 | 占位返回 `WD_ERR_NOT_IMPLEMENTED`，禁 `WD_OK`、禁空函数体（见各文件头注释） |
 | 对齐宪法版本 | ✅ **已声明（v0.9）** | README 顶部「对齐声明」块：宪法 v0.9（tag `v0.9`=`d281ac2`）+ 对齐层级（第一应用锚·医疗看护域参考实现）+ 技术债清单 TD-1~TD-7（A1，2026-10-22） |
@@ -104,6 +105,32 @@ AICU-SS **第一应用锚**（2026-12-14 归档 → 2026-12-15 解除归档）�
   只跑普通构建发现不了，ASan/UBSan 双跑是刚需。
 
 ## 6. 完成记录
+
+- **2026-12-15**：**四阶段治理轮 · 阶段1+2**（按《App 仓治理执行方案》，分类选折中 C）。
+  **阶段1（doc 三层截断）**：`doc/` 按「改此章是否迫使改代码」分 `🔵-physical/` `🟠-decision/` `🟣-产品/`
+  （六个文档 `git mv` 保历史，`doc/README.md` 重写为导航入口）；《数据源选型沿革》移出仓外到
+  `../_archive/watchdog-history/_archive-doc/`（并建 README 写分流判据），34 个文件的旧路径引用
+  用 BOM 感知脚本批量回灌（`TASKS.md` 只改 2 处活引用，历史段不篡改）。`knowledge/` 抽取判定为
+  **no-op**（可复用数学已由主仓 `knowledge/A01-RC电路与时间常数` 覆盖）。
+  **阶段2（固件解耦）**：① 结构——`inc/` 合并进 `src/`（本仓头文件无对外 ABI），旧 `html/x86-emu/*.c`
+  十个测试迁入 `fw/tests/`（**2053 断言一条不丢**），`fake_media.h`→`fw/sim/`，旧 sketch 归档；
+  ② vendoring——主仓 `impl/MANIFEST.txt` 新增 15 条 watchdog 映射（累计 29），抄入 `specs/*.h ×7`、
+  `sha256.{c,h}`、`aicu_seal.{c,h}`+`aicu_seal_file.c`、`aicu_bus_handler.{c,h}`、`aicu_port.h`，
+  `fw/.vendor/impl.lock` 锁哈希，`verify` 返回 `VERIFY OK (29 mappings)`；
+  ③ 哈希换源（阻塞项）——先证后换：旧实现 vs 主仓 sha256 全等（19 组边界 + 链级 4 步）→ 旧实现
+  `--emit` 产出 `tests/kat/seal-golden.txt` 入库 → 删 `wd_sha256.{c,h}`、6 个调用点改走
+  `aicu_seal_chain_hash`（replay 分块仍用同内核流式入口）→ golden 一字不变（`test_seal_equivalent` 35 断言）；
+  ④ **保留而非替换**：`wd_vbus`（存储语义总线·唯一写入口）与 `wd_anchor`（双槽 ping-pong + CRC 提交点）
+  按分类铁律**不动**，另加 `wd_anchor_backend.{c,h}` 适配 `aicu_seal_backend_t`（54 断言，含与直接
+  `wd_anchor_update` 写出的介质字节 memcmp 零漂移）；新增 `wd_bus_endpoint.{c,h}` 作 bridge 层
+  （四层分离写进头注释：transport 自选/handler 纯函数/bridge 域桥接/vbus 存储语义），指令面
+  `PING`/`STATUS`/`ACK`/`RECLAIM`，总线运营指令明确 `unsupported_in_watchdog_domain`（50 断言）；
+  ⑤ 构建——`fw/Makefile`（13 个测试程序 + `testall`/`testrun`/`seal_equiv`/`clean`），
+  全量 `make testrun` = **2243 断言 0 失败 / ALL GREEN**，`-Wall -Wextra` 零警告。
+  **两处有意偏离方案并写进代码注释**：锚点 `write_ptr` 是字节偏移非条数（头注释明示「不要用
+  `aicu_seal_advance()` 驱动本后端」）；`write_pointer > 0xFFFFFFFF` 时 `save` **拒绝而非静默截断**，
+  且锚点坏时不伪装 genesis（必须显式 `format`）。
+  **未做**：阶段3 HTML 前端、阶段4 收尾推送；`.ino` 编译验证仍受 TD-8 约束。
 
 - **2026-12-15**：**解除归档 + DIY 数据源换代 + 目录三分**（本批次）。
   ① 目录：`docs→doc`、`firmware→fw`、`esp32c6/rcc14dog→fw/rcc14dog`、`x86-emu→html/x86-emu`、
@@ -272,7 +299,7 @@ AICU-SS **第一应用锚**（2026-12-14 归档 → 2026-12-15 解除归档）�
 | TD-2 | 帧头与 §3.1 固定头映射 | 本仓 `wd_frame_hdr_t`（magic/seq/len/ts/prev_hash/self_hash/crc32，x86 上 84B）与 specs §3.1 `aic_witness_record_t` 字段与宽度未逐项对齐 | S1-2 `wd_dwregion` 落地时出映射表（cane T6 已做同款对照，可参考其 §1.4.1 记法） |
 | TD-3 | 时钟可信度三态 | specs §3.1 `clock_trust` 三态（STALE/SYNCED/DRIFTED）；本仓 `wd_time` 仅可信/不可信二态 | S1-2 记录字段落地时扩三态；cane C4 已落地可参照 |
 | TD-4 | CRC 校验归属 | 帧格式 crc32 属 S1-2 职责，`wd_chain_replay` 当前只验链不验 CRC | S1-2 `wd_dwregion` 实现帧写路径时定 |
-| TD-5 | 哈希算法替换路径 | 宪法占位口径 SHA-256；真机合规路径换 SM3 时只动 `wd_sha256.c` 内部（接口不动） | 主仓发布 SM3 KAT 后同纪律对拍（当前只有 SHA-256 KAT v1） |
+| TD-5 | 哈希算法替换路径 | 宪法占位口径 SHA-256；2026-12-15 起内核为**主仓抄本** `fw/src/sha256.c` + `aicu_seal_chain_hash`（自研 `wd_sha256` 已删），换 SM3 时改主仓 `impl/crypto` 再 `vendor_impl.ps1 sync`，本仓零改动 | 主仓发布 SM3 KAT 后同纪律对拍（当前只有 SHA-256 KAT v1；本仓 `tests/kat/seal-golden.txt` 会在换算法时精确转红，属预期） |
 | TD-6 | 算力归因（§3.3） | 本仓零词元本地反射、无升级调用，归因字段暂无处可填 | S1-2 记录字段落地；语义上属「本地反射零词元」分支 |
 | TD-7 | 真机链上行为 | x86 测试 44 断言全过 ≠ 真机；DIY 设备未打样（BOM 已定、PCB 未做），bench 未做 | 硬件到货后 bench 验证（断电写坏 / 半帧 / 坏尾在真实 flash 上的表现）；DIY 设备侧按 `doc/🔵-physical/01-硬件规格与协议.md` §7 七项检查单验 |
 | TD-8 | `.ino` 未编译验证 | 2026-12-15 加血氧接线后，本机无 Arduino 工具链（`arduino-cli`/`platformio` 均无），只做了括号平衡（203/203）与新符号定义顺序核对 | 装 `arduino-cli` + esp32 core 后编译一次；或按旧纪律用 `g++ -fsyntax-only` + Arduino API 存根头做全文法检查 |

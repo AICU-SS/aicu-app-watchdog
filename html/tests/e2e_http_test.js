@@ -90,6 +90,82 @@ async function main() {
   const put = await fetch(url('/api/cmd'), { method: 'PUT' });
   H.eq(put.status, 405, 'PUT /api/cmd → 405');
 
+  // ================= 通知真实送达：三段闭环 =================
+  // ① 喂一段「静息 → 抬升 → 回落」的波形（与调试台按钮同一份脚本），走到出 NOTIFY
+  await post('/api/reset', {});
+  const RAMP = [62, 62, 63, 64, 66, 70, 78, 88, 96, 99, 99, 98, 92, 84, 76, 70, 66, 63, 62, 61];
+  let notifyState = null;
+  let notifyLevel = 0;
+  for (const hr of RAMP) {
+    const s = await post('/api/sample', { hr });
+    if (s.json.info.pending_notify_seq) {
+      // 一出现就停：后面再喂只会多封 TELEMETRY，head_seq 会漂，断言就不可复现了
+      notifyState = s.json.info;
+      notifyLevel = s.json.out.notifyLevel;
+      break;
+    }
+  }
+  H.ok(!!notifyState, 'E1 波形走到出 NOTIFY（pending_notify_seq 非 0）');
+  const nSeq = notifyState ? notifyState.pending_notify_seq : 0;
+  H.ok(nSeq > 0, 'E1 待应答通知有链上 seq：' + nSeq);
+  H.ok(notifyLevel >= 1, 'E1 通知带等级：L' + notifyLevel);
+  const headBefore = notifyState.head_seq;
+
+  // ② 投递 → 收件端收下（200）；关键是**投递不写链**
+  const wh = await post('/api/webhook', {
+    notify_seq: nSeq, level: notifyLevel, channel_mask: 3,
+    sent_ts: 111, target_hash: 'a1'.repeat(32),
+  });
+  H.eq(wh.status, 200, 'E2 POST /api/webhook → 200（收下）');
+  H.eq(wh.json.ok, true, 'E2 回执 ok');
+  H.eq(wh.json.notify_seq, nSeq, 'E2 回执带回 notify_seq');
+  const stAfterWh = await (await fetch(url('/api/state'))).json();
+  H.eq(stAfterWh.info.head_seq, headBefore, 'E2 **投递不入链**（head_seq 不变）');
+  H.eq(stAfterWh.info.pending_notify_seq, nSeq, 'E2 送达后仍在等应答（200 ≠ ACK）');
+  H.eq(stAfterWh.info.ack, 0, 'E2 收件端 200 没有产生 ACK');
+
+  const dl = await (await fetch(url('/api/deliveries'))).json();
+  H.eq(dl.count, 1, 'E3 /api/deliveries 记到 1 条投递');
+  H.eq(dl.deliveries[0].body.notify_seq, nSeq, 'E3 投递记录带配对键');
+  H.eq(dl.mode, 'ok', 'E3 收件端当前可用');
+
+  // ③ 收件端故障 → 500（失败必须走到调用方，不许静默）
+  await post('/api/sink-mode', { mode: 'fail' });
+  const bad = await post('/api/webhook', { notify_seq: nSeq, level: 1, channel_mask: 3 });
+  H.eq(bad.status, 500, 'E4 收件端故障 → 500');
+  H.eq(bad.json.ok, false, 'E4 明确失败');
+  const dl2 = await (await fetch(url('/api/deliveries'))).json();
+  H.eq(dl2.count, 2, 'E4 失败投递也留痕');
+  H.eq(dl2.deliveries[1].rejected, true, 'E4 失败记录标记 rejected');
+  await post('/api/sink-mode', { mode: 'ok' });
+
+  // ④ 家属在网关端点确认 → 真 ACK 入链（配对上 nSeq）
+  const ack = await post('/api/inbox/ack', { method: 1 });
+  H.eq(ack.json.ok, true, 'E5 家属确认成功');
+  H.eq(ack.json.seq, headBefore + 1, 'E5 ACK 紧接在 NOTIFY 之后入链');
+  H.eq(ack.json.head_seq, headBefore + 1, 'E5 head_seq 前进 1');
+  H.eq(ack.json.ack, 1, 'E5 ack 计数 1');
+  const stAck = await (await fetch(url('/api/state'))).json();
+  H.eq(stAck.info.pending_notify_seq, 0, 'E5 应答后 pending 归零');
+
+  // ⑤ 没了待应答，再点确认必须被拒（不许凭空造 ACK）
+  const ack2 = await post('/api/inbox/ack', { method: 1 });
+  H.eq(ack2.status, 409, 'E6 无待应答再确认 → 409');
+  H.eq(ack2.json.error, 'no_pending_notify', 'E6 错误码 no_pending_notify');
+
+  // ⑥ 降级注入：链置只读后写入被拒（调试台按钮真的改的是同一份链）
+  await post('/api/degrade', {});
+  const stRo = await (await fetch(url('/api/state'))).json();
+  H.eq(stRo.info.read_only, true, 'E7 注入降级后 read_only=true');
+  H.eq((await post('/api/sample', { hr: 70 })).json.out.err, 9, 'E7 降级后样本写入被拒（err=9 ERR_DEGRADED）');
+
+  // ⑦ 收件端是网关属性，不随会话重置而回滚（实测踩过：重置后故障被悄悄改回可用）
+  await post('/api/sink-mode', { mode: 'fail' });
+  await post('/api/reset', {});
+  H.eq((await (await fetch(url('/api/deliveries'))).json()).mode, 'fail', 'E8 重置会话后收件端仍是故障');
+  await post('/api/sink-mode', { mode: 'ok' });
+  await post('/api/reset', {});
+
   server.close();
   H.done();
   process.exit(0);

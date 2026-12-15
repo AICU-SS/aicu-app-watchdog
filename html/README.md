@@ -4,7 +4,7 @@
 cd html
 node web/serve.js            # 默认 3000；或 node web/serve.js 3912
 # 浏览器打开 http://127.0.0.1:3000/
-node tests/run_all.js        # 423 断言，末行「全绿」
+node tests/run_all.js        # 507 断言，末行「全绿」
 ```
 
 ## 这是什么
@@ -29,9 +29,10 @@ html/
 │   ├── witness-chain.js       记录发射顺序模拟（seq 单调；hash=null）
 │   ├── watchdog-fsm.js        会话状态机：TELEMETRY/ALARM/NOTIFY/ACK 发射政策
 │   ├── mock-bus.js            协议级模拟器：PING/STATUS/ACK/RECLAIM（含拒绝面）
-│   └── bus-client.js          传输层二选一（进程内 / HTTP）
+│   ├── bus-client.js          传输层二选一（进程内 / HTTP）
+│   └── notify-sender.js       通知投递器：重试/退避（与 fw wd_notify_port 同政策，**不入链、不产生 ACK**）
 ├── web/
-│   ├── serve.js               零依赖 node 服务器：静态 + /api/cmd + /api/sample + /api/state
+│   ├── serve.js               零依赖 node 服务器：静态 + 四个会话 API + 四个通知投递 API
 │   ├── index.html             调试台（状态面板 / 判决场 / 采样注入 / 指令面板 / 事件流 / 记录表）
 │   ├── app.js                 外壳：把 core 接到界面（不自己算任何判决）
 │   └── style.css
@@ -42,8 +43,9 @@ html/
     ├── test_physic.js         手算序列 + 拒载不改状态 + 两条解除 + 定点化
     ├── test_fsm.js            发射政策 + 降级只读 + 锁死态 + 默认表可达性回归
     ├── test_mock_bus.js       指令面 1:1（含「畸形参数不猜」）
+    ├── test_notify_sender.js  投递器（校验拒发 / 重试退避 / 全败 / 送达≠应答）
     ├── test_page.js           接线静态校验（id 拼错 / 脚本漏引 / 顺序错）
-    ├── e2e_http_test.js       真 HTTP：静态 + 三个 API
+    ├── e2e_http_test.js       真 HTTP：静态 + 会话 API + 投递→回执→ACK 三段闭环
     └── run_all.js             汇总
 ```
 
@@ -92,12 +94,41 @@ core/ 模块写成「node 用 `module.exports`、浏览器挂 `window.Wd*`」双
 `tests/test_schema.js` 直接对 fw 源码算这两个上界。页面因此**不再需要**
 「可观察判据表」开关（已移除），打开就是固件默认表。
 
+## 通知投递：发送 → 回执 → ACK 入链（三段，别揉成一段）
+
+通道＝**本机/局域网 webhook**（用户拍板）。四个端点：
+
+| 端点 | 语义 |
+|---|---|
+| `POST /api/webhook` | 收件端（模拟家属网关）收下通知 → `200 {ok, notify_seq, received_ts}`；`sinkMode=fail` 时回 500 |
+| `POST /api/sink-mode` | 切换收件端 `ok` / `fail`（演示失败路径） |
+| `GET /api/deliveries` | 收件台账（最近 50 条，含被拒的那些） |
+| `POST /api/inbox/ack` | **家属在网关端点确认** → 真的 ACK 写入链（配对 `notify_seq`） |
+
+三件必须钉住的事：
+
+1. **200 只等于「网关收下了」**。`notify-sender.js` 的结果里没有应答态，`notify_seq`
+   的 pending 在收件端 200 之后**依然挂着**——送达不是责任事实。
+2. **投递不入链**。`head_seq` 在投递前后不变（e2e `E2` 断言）。链是见证记录，投递是传输事实。
+3. **收件端状态独立于会话**。`sink.mode` 提为 serve.js 模块级：**实测踩过**——它原在
+   `newStack()` 里，点「重置会话」会把「收件端故障」悄悄改回「可用」，失败路径演示不出来
+   （e2e `E8` 已锁）。网关是与会话无关的实体，会话重置不该动它。
+
+页面侧另有一处架构修正：`app.js` 改为**薄客户端**（不再自建 Session/chain），
+状态机、链、收件端全在 node 侧同一份 stack 里——否则页面链与 node 链各算 seq，
+「发通知 → 投递 → 确认」三段对不上号。
+
 ## 验收（本级自证）
 
-- `node tests/run_all.js` → **423 断言 / 7 套件全绿**（102/30/40/96/63/66/26）
+- `node tests/run_all.js` → **507 断言 / 8 套件全绿**（102/30/40/96/63/51/73/52）
 - `schema.js` 每个常量都由 `test_schema.js` 解析 `fw/src/*.h|c` 对拍（头文件改而前端没跟即红）
 - 真浏览器实跑（2026-12-15 重定默认表后复验）：跑一段波形 → `head_seq=24`、
   `TELEMETRY 20 / ALARM 3 / NOTIFY 1 / ACK 0`（旧 20/8 表下同样波形是 `NOTIFY 0`），
   ALARM 只在 lv 0→1→2 跃迁处出现，`STATUS` 给出 `esc_level=2`、
   `pending_notify_seq=22`（L2 通知挂在 seq 22）；`ACK <hex64> 1` → `ret=0`、`head_seq=25`；
   `ARM 1` → `ret=-2 unsupported_in_watchdog_domain`。
+- 真浏览器实跑（2026-12-15 通知投递）：同一波形 → `NOTIFY L2 seq=22` →
+  `投递送达（试 1 次，收件端 2xx）`，`/api/deliveries` 记 `收下 200 seq=22 L2 ch=7`，
+  `pending_notify_seq` **仍为 22**（200 ≠ 应答）；点「家属确认」→ ACK 入链 `seq=25`、
+  `ack#22` 配对、pending 归零、`ACK 1`。收件端设为故障后同一波形 →
+  `投递失败（试 3 次，最后错误 500）`，三次 500 全留痕、pending 保持 22、链上**没有** ACK。

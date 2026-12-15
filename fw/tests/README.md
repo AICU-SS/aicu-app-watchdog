@@ -6,12 +6,12 @@
 
 ```bash
 cd fw
-make testrun        # 全部 13 个程序，任一红即停 → 末行 "ALL GREEN"
+make testrun        # 全部 15 个程序，任一红即停 → 末行 "ALL GREEN"
 make test_s1        # 单个编译
 ./test_s1           # 单个运行（Windows 为 test_s1.exe）
 ```
 
-## 清单（2369 断言）
+## 清单（2447 断言）
 
 | 程序 | 断言 | 覆盖 |
 |---|---|---|
@@ -29,6 +29,7 @@ make test_s1        # 单个编译
 | `test_seal_equivalent.c` | 35 | **哈希内核字节等价**（见下） |
 | `test_anchor_backend.c` | 54 | 锚点 → `aicu_seal_backend_t` 适配：创世 / 零漂移 / 超界拒绝 |
 | `test_bus_endpoint.c` | 50 | bridge 层：首启可写 / 擦锚点降级如实上报 / 运营指令拒绝 / 畸形指令 / RECLAIM 自愈 |
+| `test_notify_port.c` | 78 | 通知投递端口：参数拒载 / 首试成功 / 退避 ×2 / 全败记 FAILED / 终态幂等 / **状态枚举无应答态** |
 
 反向验证（删守卫必须精确转红）在各自的提交说明与 `TASKS.md` §6 记账。
 

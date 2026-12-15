@@ -86,6 +86,10 @@ test_s1_session: tests/test_s1_session.o $(SESSION) $(RECORD) $(ESC) $(HANDOVER)
 test_spo2: tests/test_spo2.o $(SPO2)
 	$(CC) $(CFLAGS) -o $@$(EXE) $^
 
+# 通知投递端口：只有重试状态机，零平台依赖（真 HTTP/BLE 由 send 回调注入）
+test_notify_port: tests/test_notify_port.o src/wd_notify_port.o
+	$(CC) $(CFLAGS) -o $@$(EXE) $^
+
 main_test: tests/main_test.o $(PHYSIC)
 	$(CC) $(CFLAGS) -o $@$(EXE) $^
 
@@ -106,7 +110,7 @@ anchor_backend: tests/test_anchor_backend.o $(ADAPTER) $(ANCHOR) $(CRYPTO) $(SEA
 
 TESTALL := test_s0 test_s1 test_s1_crc_anchor test_s1_dwregion test_s1_record \
            test_s1_escalate test_s1_handover test_s1_vbus test_s1_session test_spo2 \
-           main_test seal_equiv endpoint anchor_backend
+           test_notify_port main_test seal_equiv endpoint anchor_backend
 
 testall: $(TESTALL)
 
@@ -132,6 +136,8 @@ testrun: testall
 	@./test_s1_session$(EXE)
 	@echo "=== test_spo2 ==="
 	@./test_spo2$(EXE)
+	@echo "=== test_notify_port（通知投递重试）==="
+	@./test_notify_port$(EXE)
 	@echo "=== seal_equiv（哈希内核字节等价）==="
 	@./seal_equiv$(EXE)
 	@echo "=== anchor_backend（锚点契约适配）==="

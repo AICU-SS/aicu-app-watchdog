@@ -7,7 +7,7 @@
 PLX 血氧解析（`ble_spo2`）与治理轮结构对齐（哈希内核换源、主仓 vendoring、Makefile + tests/）。
 S2 / S3 仍为占位（统一返回 `WD_ERR_NOT_IMPLEMENTED`）。
 
-**测试总量：2243 项断言全绿**（13 个测试程序，见 [tests/README.md](tests/README.md)）。
+**测试总量：2447 项断言全绿**（15 个测试程序，见 [tests/README.md](tests/README.md)）。
 
 ## 目录（2026-12-15 治理轮起重构）
 
@@ -46,6 +46,7 @@ S2 / S3 仍为占位（统一返回 `WD_ERR_NOT_IMPLEMENTED`）。
 | 移交数据包 | `src/wd_handover.{h,c}` | S1-N2 | ✅ 已实现 + 测试（96B 头 + 帧区原样字节；封印双锚防抽条截尾） |
 | **见证会话** | `src/wd_session.{h,c}` | **S1 集成** | ✅ 已实现 + 测试（设备运行期唯一住链路径；841 断言含掉电重启） |
 | **域总线桥接** | `src/wd_bus_endpoint.{h,c}` | 治理轮（S3 前置） | ✅ 新增（bridge 层：`PING`/`STATUS`/`ACK`/`RECLAIM`；四层分离见头注释） |
+| **通知投递端口** | `src/wd_notify_port.{h,c}` | S1 补口（送达≠应答） | ✅ 新增（重试状态机：3 次 / 退避 ×2；**不入链、不产生 ACK**；零平台依赖，真 HTTP/BLE 由 `wd_notify_send_fn` 回调注入） |
 | 总线协议纯函数 | `src/aicu_bus_handler.{h,c}`（**vendor**） | 治理轮 | ✅ 主仓 `impl/bus` 抄本（hex / 精确 cmd token / 事件→JSON） |
 | 传输抽象 | `src/aicu_port.h`（**vendor**，接口） | 治理轮 | ⚪ 接口就位（真机走 BLE GATT，`port_mem` 未引入） |
 | 阈值契约 | `src/wd_contract.{h,c}` | S2-1 | ⚪ 占位 |

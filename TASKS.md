@@ -39,8 +39,8 @@ AICU-SS **第一应用锚**（2026-12-14 归档 → 2026-12-15 解除归档）�
 | S0 判决核 / HRM 规范解析 / 可信时间 | ✅ 已落地 | 提交 `4cfff7d`：x86 测试 **295 断言全过**；`fw/src/wd_physic.c`、`ble_parse.c`、`wd_time.c` |
 | 战略层定稿 + 架构约束复核 | ✅ 已落地 | 提交 `238cf13`：方案阐述 + 证据链汇编，架构约束复核新增 4 条，S1 扩充 N1–N6 |
 | PLX 血氧解析（DIY 数据源） | ✅ 已落地（2026-12-15） | `fw/src/ble_spo2.c` + `fw/tests/test_spo2.c`：**51 断言全过**；`.ino` 已订阅 `0x2A5E` 并在 STATUS 输出血氧三态 |
-| 固件层解耦（2026-12-15 治理轮） | ✅ 已落地 | `inc/` 扁平化进 `fw/src/`；主仓 `impl/`+`specs/` 抄本 8 个 + `.vendor/impl.lock`（`verify` → `VERIFY OK (29 mappings)`）；自研 `wd_sha256` 删除、链内核换 `aicu_seal_chain_hash`（golden 对拍 35 断言）；新增 `wd_anchor_backend`（锚点契约适配，54 断言）+ `wd_bus_endpoint`（bridge 层，50 断言）；`fw/Makefile` 统一构建。**全量 2369 断言全绿**，见 §6 |
-| HTML 调试台（2026-12-15 治理轮） | ✅ 已落地 | `html/{core,web,tests}` 全量重建为**真状态机**（硬编码 fw 政策，非随机 mock）：判决核 / 升级阶梯 / 会话发射政策 / 指令面四层可观察；**423 断言 7 套件全绿**（含 fw 头文件逐值对拍、真 HTTP E2E、页面接线静态校验）+ 真浏览器实跑取证。见 §6 与 `html/README.md` |
+| 固件层解耦（2026-12-15 治理轮） | ✅ 已落地 | `inc/` 扁平化进 `fw/src/`；主仓 `impl/`+`specs/` 抄本 8 个 + `.vendor/impl.lock`（`verify` → `VERIFY OK (29 mappings)`）；自研 `wd_sha256` 删除、链内核换 `aicu_seal_chain_hash`（golden 对拍 35 断言）；新增 `wd_anchor_backend`（锚点契约适配，54 断言）+ `wd_bus_endpoint`（bridge 层，50 断言）；`fw/Makefile` 统一构建；新增 `wd_notify_port`（通知投递重试，78 断言）。**全量 2447 断言全绿**，见 §6 |
+| HTML 调试台（2026-12-15 治理轮） | ✅ 已落地 | `html/{core,web,tests}` 全量重建为**真状态机**（硬编码 fw 政策，非随机 mock）：判决核 / 升级阶梯 / 会话发射政策 / 指令面四层可观察；**507 断言 8 套件全绿**（含 fw 头文件逐值对拍、真 HTTP E2E、页面接线静态校验、通知投递）+ 真浏览器实跑取证。见 §6 与 `html/README.md` |
 | 见证链骨架 | 🟡 S1-1~S1-4 + N1/N2/N3 + S1 集成收口已实现，S2/S3 占位 | 提交 `6129eda`（CRC-32 + 锚点双槽）+ `496c4bb`（直写持久化区，掉电矩阵）+ `b3a6807`（虚拟总线）+ `2fba329`（N1 升级阶梯）+ `675be11`（N2 移交数据包）+ `a05089f`（帧线格式显式化）+ `ced63f9`（wd_session 见证会话）+ `0a2270b`（.ino 接线）：见证链侧测试 **1758 断言全过** + 19 项反向验证；`wd_contract.c`/`wd_view.c`/`wd_svcport.c` 仍占位 |
 | 占位规范遵守情况 | ✅ 符合 | 占位返回 `WD_ERR_NOT_IMPLEMENTED`，禁 `WD_OK`、禁空函数体（见各文件头注释） |
 | 对齐宪法版本 | ✅ **已声明（v0.9）** | README 顶部「对齐声明」块：宪法 v0.9（tag `v0.9`=`d281ac2`）+ 对齐层级（第一应用锚·医疗看护域参考实现）+ 技术债清单 TD-1~TD-7（A1，2026-10-22） |
@@ -107,6 +107,30 @@ AICU-SS **第一应用锚**（2026-12-14 归档 → 2026-12-15 解除归档）�
 
 ## 6. 完成记录
 
+- **2026-12-15**：**通知真实送达（补 P1 缺口：发送 → 回执 → ACK 入链）**。
+  通道按用户拍板＝**本机/局域网 webhook**。
+  **固件侧**：新增 `fw/src/wd_notify_port.{h,c}`——零平台依赖的投递端口，只做
+  「把一条已入链的通知投出去」的重试状态机（`IDLE/SENDING/DELIVERED/FAILED`，
+  3 次 / 退避 `backoff×2^(attempts-1)`＝200/400ms / 参数拒载 / 终态幂等 /
+  `send==NULL` 判 FAILED 且记 `INVALID_ARG`）。**刻意不入链、不产生 ACK**：
+  状态枚举里没有应答态（测试 N7 显式断言），真 HTTP/BLE 由 `wd_notify_send_fn` 回调注入。
+  `fw/tests/test_notify_port.c` **78 断言**，Makefile 加目标并进 `TESTALL`/`testrun`。
+  **调试台侧**：`html/core/notify-sender.js`（`NotifySender` + `HttpWebhookTransport` +
+  `FakeTransport`，与 C 侧同政策；**结构上没有 session 引用 → 不可能产生 ACK**）；
+  `serve.js` 加 `POST /api/webhook`（回 `{ok,notify_seq}`，**绝不自动 ACK**）、
+  `POST /api/sink-mode`、`GET /api/deliveries`、`POST /api/inbox/ack`（家属确认＝真 ACK）、
+  `POST /api/degrade`；`app.js` 改为**薄客户端**（页面不再自建会话，状态机/链/收件端都在
+  node 侧同一份 stack 里，seq 与 pending 只有一套口径）；`index.html` 加投递面板。
+  **实测抓到的真 bug**：`sinkMode` 曾塞进 `newStack()`，点「重置会话」会把「收件端故障」
+  悄悄改回「可用」→ 失败路径演示不出来。已把收件端提为模块级（网关是与会话无关的实体），
+  并加 e2e `E8` 锁定。
+  **断言数**：固件 2369 → **2447**（+`test_notify_port` 78，15 个程序）；
+  前端 423 → **507**（新增 `test_notify_sender.js` 51；`e2e_http_test.js` 26 → 52，8 套件）。
+  **真浏览器实跑（内置浏览器，端口 3914）**：跑一段波形 → `NOTIFY L2 seq=22` 入链后
+  `投递送达（试 1 次，2xx）`、`/api/deliveries` 记 `收下 200 seq=22 L2 ch=7`、
+  `pending_notify_seq` 仍为 22（**200 ≠ 应答**）；点「家属确认」→ ACK 入链 `seq=25`、
+  `ack#22` 配对、pending 归零、`ACK 1`。把收件端设为故障后同一波形 →
+  `投递失败（试 3 次，最后错误 500）`，三次 500 全部留痕、pending 保持 22。
 - **2026-12-15**：**四阶段治理轮 · 阶段3（HTML 调试台）+ 阶段4（收尾）**。
   html/ 从零重建为 **A 型（硬编码真实状态机）**：`core/schema.js`（枚举逐字抄 fw 头文件，
   带 PROVENANCE）、`core/watchdog-physic.js`（判决核逐行对照 wd_physic.c）、

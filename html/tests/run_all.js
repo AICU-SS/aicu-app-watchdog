@@ -8,8 +8,9 @@
 //   test_fsm.js         会话状态机：TELEMETRY 节律 / ALARM 沿迹去重 / 升级计时门 /
 //                       应答配对 / 降级只读 / 默认表不可达的实测记账
 //   test_mock_bus.js    指令面 1:1（含拒绝面与畸形参数不猜）
+//   test_notify_sender.js 通知投递器（重试/退避/失败不静默/送达≠应答）
 //   test_page.js        调试台接线静态校验（id 拼错 / 脚本漏引 / 顺序错）
-//   e2e_http_test.js    真 HTTP：静态 + /api/cmd + /api/sample + /api/state
+//   e2e_http_test.js    真 HTTP：静态 + 四个 API + webhook 送达 → 家属确认入链
 
 'use strict';
 
@@ -23,6 +24,7 @@ const suites = [
   'test_physic.js',
   'test_fsm.js',
   'test_mock_bus.js',
+  'test_notify_sender.js',
   'test_page.js',
   'e2e_http_test.js',
 ];

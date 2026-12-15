@@ -65,6 +65,23 @@
   </section>
 
   <section class="panel wide">
+    <h2>通知投递（webhook 收件端 = 模拟家属网关）</h2>
+    <div class="row wrap">
+      <span class="hint" style="margin:0">收件端：<code id="sink-url">—</code>，当前 <b id="sink-mode">—</b></span>
+      <button id="btn-sink-ok" class="ghost">收件端设为可用</button>
+      <button id="btn-sink-fail" class="ghost danger">收件端设为故障</button>
+      <button id="btn-inbox-ack" class="ghost">家属确认（→ 真 ACK）</button>
+    </div>
+    <p class="hint">
+      <b>送达 ≠ 应答</b>：收件端回 200 只表示「网关收下了」，投递结果<b>不入链</b>。
+      真正的应答必须有人在网关端点确认（<code>POST /api/inbox/ack</code>），
+      那才会写一条带 <code>notify_seq</code> 配对键的 ACK 记录。
+      把收件端设为故障可以看到重试与最终失败——失败是事实，界面不许静默。
+    </p>
+    <div id="deliveries" class="events" style="height:120px"></div>
+  </section>
+
+  <section class="panel wide">
     <h2>总线指令（与固件同一指令面）</h2>
     <div class="row">
       <input id="cmd" type="text" value="STATUS" placeholder="PING / STATUS / ACK &lt;hex64&gt; &lt;method&gt; / RECLAIM &lt;upto_seq&gt;">
@@ -100,7 +117,7 @@
 
 <footer>
   <p>
-    真理在固件：<code>fw/tests/</code> 2369 断言 + <code>seal-golden.txt</code> 字节等价。
+    真理在固件：<code>fw/tests/</code> 2447 断言 + <code>seal-golden.txt</code> 字节等价。
     本页只做「政策可观察」，不重算哈希、不冒充链上证据。
   </p>
 </footer>
@@ -112,6 +129,7 @@
 <script src="/core/watchdog-fsm.js"></script>
 <script src="/core/mock-bus.js"></script>
 <script src="/core/bus-client.js"></script>
+<script src="/core/notify-sender.js"></script>
 <script src="/web/app.js"></script>
 </body>
 </html>

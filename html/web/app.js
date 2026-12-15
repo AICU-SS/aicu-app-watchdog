@@ -1,43 +1,56 @@
-// web/app.js — 调试台外壳：把 core/ 的真状态机接到界面上
+// web/app.js — 调试台前端：**薄客户端**
 //
-// 三条纪律：
-//   ① 界面**不自己算**任何判决——全部经 session / bus，与测试跑的是同一份代码；
-//   ② 样本注入与指令面分开（固件里样本来自 .ino 主循环，总线只有 4 条命令）；
-//   ③ 404/异常都显示在事件流里，不静默吞（静默失败是调试台最坏的品格）。
+// 重要架构事实（改之前先读这段）：
+//   以前页面自建了一份 Session/chain，serve.js 里又有一份 → 两份会话、两条链，
+//   链 seq 各算各的，「发通知→投递→确认」三段根本对不上号。
+//   现在页面不建会话：状态机、链、投递收件端全在 node 侧同一份 stack 里，
+//   页面只负责（a）喂样本（b）发指令（c）投递通知（d）把状态画出来。
+//   于是 seq / pending_notify_seq / ACK 配对只有一套口径，「真理在固件」这句话
+//   在调试台上也成立：浏览器看到的每一条记录都是真写入的那一条。
+//
+// 投递语义（此处只有一处可以出错，写死）：
+//   通知入链后由本页 POST 到 /api/webhook；收件端 2xx = 送达 ≠ 应答。
+//   ACK 只能由「家属在网关端点确认」（POST /api/inbox/ack）产生。
 
 'use strict';
 
 (function () {
   const S = window.WdSchema;
-  const C = window.WdChain;
+  const C = window.WdWitnessChain;
   const F = window.WdFsm;
-  const B = window.WdMockBus;
   const CLI = window.WdBusClient;
+  const NS = window.WdNotifySender;
 
   const $ = (id) => document.getElementById(id);
 
-  const state = {
-    client: null,
-    info: null,
-  };
+  const HTTP = (typeof location !== 'undefined' && location.protocol === 'http:');
+  const BASE = HTTP ? location.origin : '';
+  const SINK_URL = HTTP ? BASE + '/api/webhook' : '';
 
-  function boot() {
-    const chain = C.createChain();
-    const session = new F.Session({
-      baseThreshold: Number($('base').value) || 60,
-      chain,
-      escTable: null,   // null = 用固件默认表（L1=6 帧 / L2=3 帧，与 fw 逐值对拍）
-      targets: { 1: 'a1'.repeat(32), 2: 'b2'.repeat(32) },
+  // 与 serve.js newStack() 内的演示目标哈希一致（明文身份不入链，入链的是哈希）
+  const TARGETS = { 1: 'a1'.repeat(32), 2: 'b2'.repeat(32) };
+
+  const state = { client: null, sender: null, records: [] };
+
+  async function api(path, body) {
+    const res = await fetch(BASE + path, body === undefined ? undefined : {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
     });
-    const bus = new B.MockBus(session);
-    state.client = new CLI.MockBusClient(bus);
-    state.bus = bus;
-    state.session = session;
-    state.chain = chain;
-    state.ts = 0;
-    logEvent('sys', '会话已建立（base θ=' + (Number($('base').value) || 60) +
-      '，判据表=固件默认 L1≥6帧 / L2≥3帧，目标 L1/L2 已设）');
-    refresh();
+    return await res.json();
+  }
+
+  async function boot() {
+    state.client = new CLI.HttpBusClient(BASE);
+    state.sender = new NS.NotifySender({
+      transport: SINK_URL ? new NS.HttpWebhookTransport(SINK_URL) : null,
+    });
+    $('sink-url').textContent = SINK_URL || '不可用（请用 node web/serve.js 打开）';
+    const st = await api('/api/state');
+    logEvent('sys', '已连上 node 侧会话（同一份链：state=' + st.info.head_seq + ' seq，唯一真源）');
+    render(st);
+    loadDeliveries();
   }
 
   function logEvent(kind, text) {
@@ -50,9 +63,9 @@
     box.scrollTop = box.scrollHeight;
   }
 
-  function refresh() {
-    const i = state.session.info();
-    state.info = i;
+  function render(st) {
+    const i = st.info;
+    state.records = st.records || [];
     $('s-seq').textContent = i.head_seq;
     $('s-sealed').textContent = i.sealed;
     $('s-esc').textContent = i.esc_level;
@@ -62,21 +75,25 @@
     $('s-counts').textContent =
       'TELEMETRY ' + i.telemetry + ' / ALARM ' + i.alarm + ' / NOTIFY ' + i.notify + ' / ACK ' + i.ack;
 
-    const f = state.session.field;
+    const f = st.field || {};
     $('f-hr').textContent = Math.round(f.phi) || '—';
-    $('f-dot1').textContent = f.dot1.toFixed(2);
-    $('f-dot2').textContent = f.dot2.toFixed(2);
-    $('f-int').textContent = f.integral.toFixed(2);
-    $('f-thr').textContent = f.threshold.toFixed(2);
-    $('f-below').textContent = f.below_frames;
-    $('f-alarm').textContent = S.ALARM_TEXT[f.alarm_level];
-    $('f-alarm').className = 'v lv' + f.alarm_level;
+    $('f-dot1').textContent = (f.dot1 || 0).toFixed(2);
+    $('f-dot2').textContent = (f.dot2 || 0).toFixed(2);
+    $('f-int').textContent = (f.integral || 0).toFixed(2);
+    $('f-thr').textContent = (f.threshold || 0).toFixed(2);
+    $('f-below').textContent = f.below_frames || 0;
+    $('f-alarm').textContent = S.ALARM_TEXT[f.alarm_level || 0];
+    $('f-alarm').className = 'v lv' + (f.alarm_level || 0);
 
     renderRecords();
   }
 
+  async function refresh() {
+    render(await api('/api/state'));
+  }
+
   function renderRecords() {
-    const rows = state.chain.records.slice(-24).reverse();
+    const rows = state.records.slice(-24).reverse();
     const html = rows.map((r) => {
       const type = r.type === S.RECORD.TYPE_NOTIFY
         ? (r.flags & S.ESC.NOTIFY_FLAG_ACK ? 'ACK' : 'NOTIFY')
@@ -92,13 +109,9 @@
   }
 
   async function submitSample(hr) {
-    const ts = (state.ts += 1);
-    const out = state.session.update({
-      hr,
-      ts,
-      clockTrust: S.CLOCK.EXTRAPOLATED,
-      traj: [{ ts, hr }],
-    });
+    const res = await state.client.sample(hr);
+    if (!res || !res.out) { logEvent('bad', '样本 ' + hr + ' 提交失败（无应答）'); return; }
+    const out = res.out;
     if (out.err) {
       logEvent('bad', '样本 ' + hr + ' 被拒（err=' + S.STATUS_TEXT[out.err] + '）——判决场未变');
     } else {
@@ -106,8 +119,51 @@
       if (out.alarmSealed) msg += ' + ALARM（等级跃迁）';
       if (out.notifyLevel) msg += ' + NOTIFY L' + out.notifyLevel + ' [' + E_names(out.notifyChannels) + ']';
       logEvent(out.notifyLevel ? 'warn' : 'ok', msg);
+      if (out.notifyLevel) {
+        await deliverNotify(out.notifyLevel, out.notifyChannels, res.info);
+      }
     }
-    refresh();
+    // 投递可能已经改了状态，统一以 node 侧为准重画（只有一份链，不会各说各话）
+    const st = await api('/api/state');
+    render({ info: res.info, records: st.records, field: st.field });
+  }
+
+  // 投递一条已入链的通知（transport 层，不入链、不产生 ACK）
+  async function deliverNotify(level, channels, info) {
+    const seq = (info && info.pending_notify_seq) || 0;
+    if (!seq) {
+      logEvent('bad', '不投递：拿不到 notify_seq（这条通知没入链？）——无配对键的投递无法回溯');
+      return;
+    }
+    const r = await state.sender.deliver({
+      notify_seq: seq, level, channel_mask: channels,
+      sent_ts: Math.floor(Date.now() / 1000), target_hash: TARGETS[level],
+    });
+    if (r.delivered) {
+      logEvent('ok', '投递送达：L' + level + ' seq=' + seq + '（试 ' + r.attempts +
+        ' 次，收件端 2xx）——送达≠应答，链上仍等 ACK');
+    } else {
+      logEvent('bad', '投递失败：L' + level + ' seq=' + seq + '（试 ' + r.attempts +
+        ' 次，最后错误 ' + r.lastError + '）——失败是事实，不吞');
+    }
+    loadDeliveries();
+  }
+
+  async function loadDeliveries() {
+    if (!SINK_URL) { $('deliveries').innerHTML = '<div class="ev ev-bad">无收件端（file:// 打开）</div>'; return; }
+    try {
+      const j = await api('/api/deliveries');
+      $('sink-mode').textContent = j.mode === 'fail' ? '故障（模拟不可用）' : '可用';
+      $('sink-mode').className = j.mode === 'fail' ? 'bad' : 'ok';
+      $('deliveries').innerHTML = (j.deliveries || []).slice().reverse().map((d) => {
+        const b = d.body || {};
+        return '<div class="ev ' + (d.rejected ? 'ev-bad' : 'ev-ok') + '">' +
+          '[' + d.received_ts + '] ' + (d.rejected ? '拒收 5xx' : '收下 200') +
+          ' seq=' + b.notify_seq + ' L' + b.level + ' ch=' + b.channel_mask + '</div>';
+      }).join('') || '<div class="ev ev-sys">（尚无投递）</div>';
+    } catch (e) {
+      $('deliveries').innerHTML = '<div class="ev ev-bad">读收件记录失败：' + e.message + '</div>';
+    }
   }
 
   function E_names(mask) {
@@ -122,8 +178,27 @@
     const r = await state.client.cmd(line);
     logEvent(r.ret === 0 ? 'ok' : 'bad',
       '$ ' + line + '  → ret=' + r.ret + ' ' + JSON.stringify(r.json));
-    refresh();
+    await refresh();
     return r;
+  }
+
+  async function setSinkMode(mode) {
+    if (!SINK_URL) { logEvent('bad', '无收件端可配置'); return; }
+    const j = await api('/api/sink-mode', { mode });
+    logEvent(j.ok ? 'sys' : 'bad', '收件端设为 ' + (j.mode === 'fail' ? '故障' : '可用'));
+    loadDeliveries();
+  }
+
+  // 家属在网关端点确认 → 真 ACK 入链（唯一产生责任事实的路径）
+  async function inboxAck() {
+    if (!SINK_URL) { logEvent('bad', '无收件端，无法确认'); return; }
+    const j = await api('/api/inbox/ack', { method: S.ESC.ACK_METHOD_APP });
+    if (j.ok) {
+      logEvent('ok', '家属确认：ACK 入链 seq=' + j.seq + '（head_seq=' + j.head_seq + '，ack 计数 ' + j.ack + '）');
+    } else {
+      logEvent('bad', '家属确认被拒：' + j.error + '（没有待应答通知时不该有 ACK）');
+    }
+    await refresh();
   }
 
   function wire() {
@@ -136,7 +211,11 @@
         await new Promise((r) => setTimeout(r, 60));
       }
     };
-    $('btn-reset').onclick = () => { $('events').innerHTML = ''; boot(); };
+    $('btn-reset').onclick = async () => {
+      $('events').innerHTML = '';
+      await api('/api/reset', {});
+      await boot();
+    };
 
     $('btn-cmd').onclick = () => runCmd($('cmd').value);
     $('cmd').addEventListener('keydown', (e) => { if (e.key === 'Enter') runCmd($('cmd').value); });
@@ -145,16 +224,21 @@
       b.onclick = () => runCmd(b.getAttribute('data-cmd'));
     });
     document.querySelectorAll('[data-degrade]').forEach((b) => {
-      b.onclick = () => {
-        // 模拟「锚点被擦」：链内容还在，但提交点没了 → 降级只读
-        state.chain.readOnly = true;
+      b.onclick = async () => {
+        // 模拟「锚点被擦」：链内容还在，但提交点没了 → 降级只读（改的是 node 侧那份链）
+        await api('/api/degrade', {});
         logEvent('warn', '已注入降级：锚点被擦（有帧无提交点）→ 之后所有写入返 DEGRADED');
-        refresh();
+        await refresh();
       };
     });
 
     $('btn-ack').onclick = () => runCmd('ACK ' + 'a1'.repeat(32) + ' 1');
+
+    // ---- 投递面板 ----
+    $('btn-sink-ok').onclick = () => setSinkMode('ok');
+    $('btn-sink-fail').onclick = () => setSinkMode('fail');
+    $('btn-inbox-ack').onclick = () => inboxAck();
   }
 
-  window.addEventListener('DOMContentLoaded', () => { boot(); wire(); });
+  window.addEventListener('DOMContentLoaded', () => { wire(); boot(); });
 })();

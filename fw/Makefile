@@ -93,6 +93,10 @@ test_notify_port: tests/test_notify_port.o src/wd_notify_port.o
 main_test: tests/main_test.o $(PHYSIC)
 	$(CC) $(CFLAGS) -o $@$(EXE) $^
 
+# 2026-12-15 Phase 4：渠道→量纲匹配（match_source + ambient 组合升级）
+test_s1_physic_source: tests/test_s1_physic_source.o $(PHYSIC)
+	$(CC) $(CFLAGS) -o $@$(EXE) $^
+
 # 哈希内核字节等价：golden（旧自含内核产出）↔ 主仓 sha256 + aicu_seal_chain_hash，
 # 对 KAT 全向量 + 记录形状输入 + 真实封印链逐字节对拍（见 tests/README）
 seal_equiv: tests/test_seal_equivalent.o $(CHAIN) $(CRYPTO) $(ANCHOR) $(REGION) $(VBUS) $(SEALIMPL)
@@ -110,7 +114,8 @@ anchor_backend: tests/test_anchor_backend.o $(ADAPTER) $(ANCHOR) $(CRYPTO) $(SEA
 
 TESTALL := test_s0 test_s1 test_s1_crc_anchor test_s1_dwregion test_s1_record \
            test_s1_escalate test_s1_handover test_s1_vbus test_s1_session test_spo2 \
-           test_notify_port main_test seal_equiv endpoint anchor_backend
+           test_notify_port main_test seal_equiv endpoint anchor_backend \
+           test_s1_physic_source
 
 testall: $(TESTALL)
 
@@ -144,6 +149,8 @@ testrun: testall
 	@./anchor_backend$(EXE)
 	@echo "=== endpoint（域总线桥接）==="
 	@./endpoint$(EXE)
+	@echo "=== test_s1_physic_source（渠道→量纲匹配）==="
+	@./test_s1_physic_source$(EXE)
 	@echo "=== ALL GREEN ==="
 
 # Windows 上没有 make 能直接 CreateProcess 的 rm；交给 cmd 内建 del，

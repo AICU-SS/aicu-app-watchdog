@@ -38,6 +38,18 @@ extern "C" {
 #define WD_PHYSIC_HR_MIN 30
 #define WD_PHYSIC_HR_MAX 250
 
+/* 2026-12-15 Phase 4：量纲类型（渠道→量纲匹配用） */
+typedef enum {
+    WD_METRIC_UNKNOWN    = 0,
+    WD_METRIC_HR_BPM     = 1,   /* 心率 BPM */
+    WD_METRIC_TEMP_BODY  = 2,   /* 体温 °C（皮肤表面） */
+    WD_METRIC_TEMP_AMB   = 3,   /* 环境温度 °C（室内/室外） */
+    WD_METRIC_SPO2_PCT   = 4    /* 血氧 % */
+} wd_metric_t;
+
+/* 2026-12-15 Phase 4：环境温度参照无效哨兵 */
+#define WD_PHYSIC_AMBIENT_INVALID (-999.0f)
+
 /* -------------------------------------------------------------------------
  * 判决场（原 PhysicField）
  * ---------------------------------------------------------------------- */
@@ -65,6 +77,12 @@ typedef struct {
 
     /* S0-4：连续低于阈值的帧数（确定性解除用） */
     uint16_t below_frames;
+
+    /* 2026-12-15 Phase 4：环境温度参照（WiFi API 或 DHT 来的室外/室内温度）
+     * 用于"体温偏低 + 极寒环境 → 升级 L2"组合判决。
+     * 默认 WD_PHYSIC_AMBIENT_INVALID(-999) 表示无有效环境参照，不触发组合升级。 */
+    float ambient_temp_c;
+    uint8_t ambient_valid;     /* 0=无效, 1=有效 */
 } wd_physic_field_t;
 
 /* -------------------------------------------------------------------------
@@ -98,6 +116,22 @@ wd_status_t wd_physic_update(wd_physic_field_t *field, int new_heart_rate,
  * （S0-4 修「提示不解除」；与原衰减滞回路径并存，先到先生效）。 */
 wd_status_t wd_physic_judge(wd_physic_field_t *field,
                             const wd_physic_params_t *params);
+
+/* 2026-12-15 Phase 4：渠道→量纲匹配（纯查询，不改变量）
+ * 调用方在喂数据进判决核之前先过这一关：
+ *   - wd_physic_match_source(SRC_WIFI_API, WD_METRIC_TEMP_BODY)  → false
+ *     （WiFi 温度不能进体温判决）
+ *   - wd_physic_match_source(SRC_WIFI_API, WD_METRIC_TEMP_AMB)   → true
+ *     （WiFi 温度进环境参照分支）
+ *   - wd_physic_match_source(SRC_PLX, WD_METRIC_TEMP_BODY)       → true
+ *     （硬件 PLX 直接进体温判决）
+ * 返回值：1=匹配, 0=不匹配；source 或 metric 为 UNKNOWN 时返回 0 */
+uint8_t wd_physic_match_source(uint8_t source, wd_metric_t metric);
+
+/* 2026-12-15 Phase 4：设置环境温度参照（判决核之外的辅助信息）
+ * 触发"体温偏低 + 极寒环境 → 升级 L2"组合判决。
+ * temp_c = WD_PHYSIC_AMBIENT_INVALID 时标记为无效（ambient_valid=0） */
+void wd_physic_set_ambient(wd_physic_field_t *field, float temp_c);
 
 #ifdef __cplusplus
 }

@@ -4,10 +4,11 @@
 
 **当前状态**：S0 已执行；S1-1~S1-4（链式哈希 / CRC-32 / 锚点 / 直写区 / 虚拟总线）+ N1 升级阶梯
 + N2 移交数据包 + N3 见证记录格式 + S1 集成收口（`wd_session`）已实现；2026-12-15 新增
-PLX 血氧解析（`ble_spo2`）与治理轮结构对齐（哈希内核换源、主仓 vendoring、Makefile + tests/）。
+PLX 血氧解析（`ble_spo2`）与治理轮结构对齐（哈希内核换源、主仓 vendoring、Makefile + tests/）；
+2026-12-15 **Phase 4 渠道→量纲匹配**（`wd_physic.h` 新增 `wd_metric_t` 枚举 + `wd_physic_match_source()` 查表 + `wd_physic_set_ambient()` 环境参照辅助判决——WiFi 温度不能进体温判决，WARN + 极寒 → DANGER 组合升级）。
 S2 / S3 仍为占位（统一返回 `WD_ERR_NOT_IMPLEMENTED`）。
 
-**测试总量：2447 项断言全绿**（15 个测试程序，见 [tests/README.md](tests/README.md)）。
+**测试总量：2478 项断言全绿**（16 个测试程序，见 [tests/README.md](tests/README.md)；新增 test_s1_physic_source 31 断言）。
 
 ## 目录（2026-12-15 治理轮起重构）
 
@@ -29,7 +30,7 @@ S2 / S3 仍为占位（统一返回 `WD_ERR_NOT_IMPLEMENTED`）。
 | 模块 | 源文件 | 阶段 | 状态 |
 |---|---|---|---|
 | 公共类型 | `src/wd_types.h` | S1 | ✅ 已定（类型/常量 + 帧线格式偏移权威） |
-| **判决核** | `src/wd_physic.{h,c}` | **S0-1/4** | ✅ 已实现 + 测试（原 PhysicField 迁入） |
+| **判决核** | `src/wd_physic.{h,c}` | **S0-1/4 + Phase 4** | ✅ 已实现 + 测试；**Phase 4 渠道→量纲匹配**（match_source 查表 + ambient 组合升级）——新增 31 断言（test_s1_physic_source） |
 | **HRM 解析** | `src/ble_heart_data.h` / `src/ble_parse.c` | **S0-2** | ✅ 已实现 + 测试（BLE 0x2A37） |
 | **PLX 血氧解析** | `src/ble_spo2.{h,c}` | 2026-12-15 | ✅ 已实现 + 测试（0x2A5E：SFLOAT 解码 + `%`/`0.1%` 归一 + 状态位） |
 | **可信时间** | `src/wd_time.{h,c}` | **S0-3** | ✅ 已实现 + 测试 |

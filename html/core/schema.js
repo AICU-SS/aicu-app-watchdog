@@ -29,6 +29,7 @@ const PROVENANCE = {
   SESSION: 'fw/src/wd_session.h',
   ANCHOR_DEF: 'fw/src/wd_anchor.h',
   TRAJ: 'fw/src/wd_handover.h',
+  SOURCE: 'fw/specs/aicu_bus_protocol.h',  // 2026-12-15 新增：source 渠道分区枚举
 };
 
 // wd_status_t（wd_types.h:24）
@@ -167,6 +168,35 @@ const SESSION = {
   MAX_LEVEL: 8,
 };
 
+// source 渠道分区（aicu_bus_protocol.h — 2026-12-15 扩）
+//   0x01-0x0F  硬件渠道·基本
+//   0x10-0x1F  硬件渠道·扩展
+//   0x20-0x2F  通信渠道（同量纲异源）
+// 纪律：前端只抄值，不写 switch-case；判决层按渠道加权。
+const SOURCE = {
+  // 硬件·基本
+  TOUCH: 0x01,
+  MIC: 0x02,
+  PIR: 0x03,
+  BUTTON: 0x04,
+  // 硬件·扩展
+  GPIO_N: 0x10,
+  DHT: 0x11,
+  HRS: 0x12,
+  PLX: 0x13,
+  // 通信渠道
+  WIFI_API: 0x20,
+  BLE_PROXY: 0x21,
+  CLOUD_PUSH: 0x22,
+  CALIBRATION: 0x23,
+};
+
+const SOURCE_NAME = {
+  0x01: 'TOUCH', 0x02: 'MIC', 0x03: 'PIR', 0x04: 'BUTTON',
+  0x10: 'GPIO_N', 0x11: 'DHT', 0x12: 'HRS', 0x13: 'PLX',
+  0x20: 'WIFI_API', 0x21: 'BLE_PROXY', 0x22: 'CLOUD_PUSH', 0x23: 'CALIBRATION',
+};
+
 const schema = {
   PROVENANCE,
   STATUS,
@@ -185,6 +215,8 @@ const schema = {
   DEFAULT_ESC_TABLE,
   DEFAULT_PHYSIC_PARAMS,
   SESSION,
+  SOURCE,
+  SOURCE_NAME,
 };
 
 if (typeof module !== 'undefined' && module.exports) {

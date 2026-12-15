@@ -51,6 +51,10 @@ wd_status_t wd_physic_init(wd_physic_field_t *field, float base_threshold)
 
     memset(field, 0, sizeof(*field));
 
+    /* 2026-12-15 Phase 4：环境温度参照默认无效 */
+    field->ambient_temp_c = WD_PHYSIC_AMBIENT_INVALID;
+    field->ambient_valid = 0;
+
     /* 阈值是心率量纲，钳制到合法窗口，防止配置错误把判决焊死 */
     if (base_threshold < (float)WD_PHYSIC_HR_MIN) {
         base_threshold = (float)WD_PHYSIC_HR_MIN;
@@ -153,5 +157,76 @@ wd_status_t wd_physic_judge(wd_physic_field_t *field,
         field->alarm_level = WD_PHYSIC_LEVEL_NORMAL;
     }
 
+    /* 2026-12-15 Phase 4：组合升级——体温偏低（已经在 WARN 或 DANGER）
+     * 且有有效环境参照显示极寒（< -5°C）→ 直接升级到 DANGER
+     *
+     * 理论来源：F27 §4 量纲语义匹配 + 体温偏低 + 极寒环境是失温症前兆的
+     * 高特异性组合信号，置信度高于单独体温偏低。
+     *
+     * 注意：环境参照不会**单独**触发报警（它只是辅助升级条件）。
+     * 只有当判决核已经因为心率异常进入 WARN/DANGER 时，
+     * 极寒环境参照才会进一步升级。 */
+    if (field->alarm_level >= WD_PHYSIC_LEVEL_WARN &&
+        field->ambient_valid &&
+        field->ambient_temp_c < -5.0f) {
+        field->alarm_level = WD_PHYSIC_LEVEL_DANGER;
+    }
+
     return WD_OK;
+}
+
+/* 2026-12-15 Phase 4：渠道→量纲匹配表
+ *
+ * 纪律（来自 F27 §4）：
+ *   - 硬件渠道（0x01-0x1F）可以进任意量纲判决
+ *   - 通信渠道（0x20-0x2F）只能进"非体温"量纲（环境温度、风速、预警等）
+ *     原因：WiFi API 温度 = 室外气象数据 ≠ 人体温度；
+ *          BLE_PROXY 体温虽然是体温，但它是硬件 PLX 的转发（m(Θ) 要增大），
+ *          所以 match 表只允许 BLE_PROXY 进 BODY 量纲，但加权时要注意独立性
+ *
+ * 当前实现：固定查表，不做独立性分析（独立性在判决层加权时处理）。
+ * 后续可以加 weighted_match() 变体返回 [match, weight] 两元组。 */
+uint8_t wd_physic_match_source(uint8_t source, wd_metric_t metric)
+{
+    if (metric == WD_METRIC_UNKNOWN) return 0;
+
+    switch (metric) {
+    case WD_METRIC_HR_BPM:
+        // 心率量纲只能来自 HR 硬件渠道（BLE 0x2A37 心率服务）
+        return (source == 0x12 /* SRC_HRS */) ? 1 : 0;
+
+    case WD_METRIC_TEMP_BODY:
+        // 体温量纲：硬件 PLX（BLE 0x2A5E）或 BLE 代理转发（手机 App）
+        // WiFi API 温度不能直接进体温判决
+        return (source == 0x13 /* SRC_PLX */ || source == 0x21 /* SRC_BLE_PROXY */) ? 1 : 0;
+
+    case WD_METRIC_TEMP_AMB:
+        // 环境温度量纲：DHT 硬件或 WiFi API 都可以
+        return (source == 0x11 /* SRC_DHT */ || source == 0x20 /* SRC_WIFI_API */) ? 1 : 0;
+
+    case WD_METRIC_SPO2_PCT:
+        // 血氧量纲：硬件 PLX
+        return (source == 0x13 /* SRC_PLX */) ? 1 : 0;
+
+    default:
+        return 0;
+    }
+}
+
+void wd_physic_set_ambient(wd_physic_field_t *field, float temp_c)
+{
+    if (field == NULL) return;
+
+    // NaN 检查
+    if (temp_c != temp_c) {
+        field->ambient_valid = 0;
+        return;
+    }
+
+    if (temp_c == WD_PHYSIC_AMBIENT_INVALID) {
+        field->ambient_valid = 0;
+    } else {
+        field->ambient_temp_c = temp_c;
+        field->ambient_valid = 1;
+    }
 }

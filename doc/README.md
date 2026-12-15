@@ -10,6 +10,7 @@
 | 文件 | 内容 | 改动需同步 |
 |---|---|---|
 | [01-硬件规格与协议.md](🔵-physical/01-硬件规格与协议.md) | **数据源唯一基准**：为什么不用现成手环、参考 BOM、GATT 契约（HRS `0x180D` + PLX `0x1822`）、字节布局与 SFLOAT 编解码、采样节律、bench 七项检查单、未决项 | `fw/src/ble_parse.c`、`fw/src/ble_spo2.c`、`fw/rcc14dog/*.ino` |
+| [02-模拟器说明书.md](🔵-physical/02-模拟器说明书.md) | **PC C 模拟器 + HTML 模拟器**：2478 断言 / 508 断言 / 编译命令 / 数据喂入方式 / 能模拟 vs 不能模拟的边界 | fw C 源码 / html core/*.js |
 
 ## 🟠 判决层（CONTROL：改此章 = 必须同步改 fw）
 

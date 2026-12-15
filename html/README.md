@@ -1,0 +1,92 @@
+# html/ — 调试台（真状态机，不是 mock 随机）
+
+```bash
+cd html
+node web/serve.js            # 默认 3000；或 node web/serve.js 3912
+# 浏览器打开 http://127.0.0.1:3000/
+node tests/run_all.js        # 415 断言，末行「全绿」
+```
+
+## 这是什么
+
+`core/` 里跑的是**固件那套政策的 JS 版**：判决核（`wd_physic`）、升级阶梯
+（`wd_escalate`）、见证会话发射政策（`wd_session`）、指令面（`wd_bus_endpoint`）。
+调试台让这些政策在浏览器里**可观察、可回放**——哪一帧让链上多出一条 ALARM、
+哪一刻发出 L2 通知、应答后为什么不再重发。
+
+**前端不产哈希**。`witness-chain.js` 里的 `head` 恒为 `null`，界面上显示为「—」。
+字节等价的证据在固件侧（`fw/tests/kat/seal-golden.txt` + 35 断言对拍），不在这里。
+前端若也实现一份 SHA-256，调试台就会变成第三份「真理」，两份实现各自漂移。
+
+## 目录
+
+```
+html/
+├── core/
+│   ├── schema.js              枚举/常量：逐字抄 fw 头文件，PROVENANCE 标来源
+│   ├── watchdog-physic.js     判决核：差分 + 积分 + 自适应阈值 + 分级 + 两条解除路径
+│   ├── watchdog-escalate.js   判据表求值（与表顺序解耦）+ 超时判定（保守口径）
+│   ├── witness-chain.js       记录发射顺序模拟（seq 单调；hash=null）
+│   ├── watchdog-fsm.js        会话状态机：TELEMETRY/ALARM/NOTIFY/ACK 发射政策
+│   ├── mock-bus.js            协议级模拟器：PING/STATUS/ACK/RECLAIM（含拒绝面）
+│   └── bus-client.js          传输层二选一（进程内 / HTTP）
+├── web/
+│   ├── serve.js               零依赖 node 服务器：静态 + /api/cmd + /api/sample + /api/state
+│   ├── index.html             调试台（状态面板 / 判决场 / 采样注入 / 指令面板 / 事件流 / 记录表）
+│   ├── app.js                 外壳：把 core 接到界面（不自己算任何判决）
+│   └── style.css
+└── tests/
+    ├── harness.js             极简断言器（输出 `# pass N / M`）
+    ├── test_schema.js         schema 与 fw 头文件**逐值对拍**（真解析头文件）
+    ├── test_escalate.js       求值矩阵 / 乱序表 / 超时四刻面 / 应答方式守卫
+    ├── test_physic.js         手算序列 + 拒载不改状态 + 两条解除 + 定点化
+    ├── test_fsm.js            发射政策 + 降级只读 + 锁死态 + 默认表不可达实测
+    ├── test_mock_bus.js       指令面 1:1（含「畸形参数不猜」）
+    ├── test_page.js           接线静态校验（id 拼错 / 脚本漏引 / 顺序错）
+    ├── e2e_http_test.js       真 HTTP：静态 + 三个 API
+    └── run_all.js             汇总
+```
+
+core/ 模块写成「node 用 `module.exports`、浏览器挂 `window.Wd*`」双出口，同一份
+文件两边都用；**不引入打包器**——调试台看到的状态机就是测试里跑的那一份。
+（浏览器 classic script 共享全局作用域，故每个模块外面套了 IIFE；不套会直接
+`Identifier 'S' has already been declared`，这是踩过的坑。）
+
+## 指令面：跟随 watchdog 本地表，不硬套总线五条
+
+| 指令 | 行为 |
+|---|---|
+| `PING` | 摘要（device_ts_ms / read_only / head_seq / sealed / head） |
+| `STATUS` | 会话统计（esc_level / pending_notify_seq / 四类记录数） |
+| `ACK <hex64> <method>` | 应答待应答通知（method 只认 1/2/4） |
+| `RECLAIM <upto_seq>` | 运维回收，降级只读的唯一自愈出口 |
+| `SET_MODE` / `SET_THRESHOLD` / `ARM` / `DISARM` | **明确拒绝** `unsupported_in_watchdog_domain` |
+
+理由：总线协议那五条是 cane/tomato 的运营语义，watchdog 没有「布防」，有的是
+「看护会话」。静默接受 = 前端以为有人管，实际没人管。
+
+采样注入**不走总线**（固件里样本由 `.ino` 主循环喂），单独走 `/api/sample`；
+这是分层事实，不是省事。
+
+## 一个必须说清的口径：默认判据表基本不可达
+
+固件默认表 **L1 要 `below_frames ≥ 20`**，但判决核在 `below_frames` 到
+`release_frames(10)` 就确定性解除并把计数清零；**L2 要 `alarm=2`（积分 > 25）
+且 `below ≥ 8`**，而低于阈值期间积分每帧 ×0.9，从 50 衰减到 25 只需约 7 帧。
+两条门限与判决核的实际行为互斥 → **默认表在「默认参数 + 真实判决核」这条路径上
+几乎不产生 NOTIFY**（`tests/test_fsm.js` F5 用一段波形实测锁定）。
+
+这不是前端的 bug，是 fw 侧的跨层口径：判据表属**临床可调层**（`wd_session_set_esc_table`
+允许整表注入），默认表更像「占位示例」。调试台因此默认勾选
+「可观察判据表」（`below_frames=0`，结构不变），让升级路径可见；取消勾选回到
+固件默认表，可直接观察上述现象。**待拍板**：默认表门限是否该按
+`release_frames` 口径重定（属临床参数，不在治理轮范围内改）。
+
+## 验收（本级自证）
+
+- `node tests/run_all.js` → **415 断言 / 7 套件全绿**
+- `schema.js` 每个常量都由 `test_schema.js` 解析 `fw/src/*.h|c` 对拍（头文件改而前端没跟即红）
+- 真浏览器实跑（2026-12-15）：跑一段波形 → `head_seq=24`、`TELEMETRY 20 / ALARM 3 /
+  NOTIFY 1 / ACK 0`、ALARM 只在 lv 0→1→2 跃迁处出现、L1 通知 `channel_mask=3`；
+  `ACK <hex64> 1` → `ret=0`、pending 归零、ACK 计数 +1；`ARM 1` → `ret=-2
+  unsupported_in_watchdog_domain`。

@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>watchdog 调试台 · 见证会话状态机</title>
+<link rel="stylesheet" href="/web/style.css">
+</head>
+<body>
+<header>
+  <h1>watchdog 调试台</h1>
+  <p class="sub">
+    判决核 + 见证会话状态机（<b>真代码</b>，非 mock 随机）：<code>html/core/</code> 与
+    <code>fw/src/wd_session.c</code> 同一套政策。链上哈希由固件产出，此处显示为「—」。
+  </p>
+</header>
+
+<main>
+  <section class="panel">
+    <h2>会话状态（STATUS 语义）</h2>
+    <dl class="kv">
+      <dt>head_seq</dt><dd id="s-seq" class="v">—</dd>
+      <dt>已封印</dt><dd id="s-sealed" class="v">—</dd>
+      <dt>升级级</dt><dd id="s-esc" class="v">—</dd>
+      <dt>待应答</dt><dd id="s-pending" class="v">—</dd>
+      <dt>写入态</dt><dd id="s-ro" class="v ok">—</dd>
+    </dl>
+    <p id="s-counts" class="counts">—</p>
+  </section>
+
+  <section class="panel">
+    <h2>判决场（θ(t) 四项同源）</h2>
+    <dl class="kv">
+      <dt>φ 心率</dt><dd id="f-hr" class="v">—</dd>
+      <dt>w 一阶</dt><dd id="f-dot1" class="v">—</dd>
+      <dt>u 二阶</dt><dd id="f-dot2" class="v">—</dd>
+      <dt>积分</dt><dd id="f-int" class="v">—</dd>
+      <dt>θ 阈值</dt><dd id="f-thr" class="v">—</dd>
+      <dt>低于阈值帧</dt><dd id="f-below" class="v">—</dd>
+      <dt>等级</dt><dd id="f-alarm" class="v lv0">—</dd>
+    </dl>
+  </section>
+
+  <section class="panel wide">
+    <h2>采样注入（等价 .ino 主循环，<b>不走总线</b>）</h2>
+    <div class="row">
+      <label>心率 <input id="hr" type="number" value="80" min="30" max="250" step="1"></label>
+      <button id="btn-sample">喂一帧</button>
+      <button id="btn-ramp">跑一段波形（静息→抬升→回落）</button>
+      <label>θ 初值 <input id="base" type="number" value="60" min="30" max="250" step="1"></label>
+      <label><input id="tbl" type="checkbox" checked> 可观察判据表</label>
+      <button id="btn-reset" class="ghost">重置会话</button>
+    </div>
+    <p class="hint">
+      波形设计：积分需要「持续高于阈值」才爬到 warn(10)/danger(25)；回落 10 帧触发确定性解除。
+      观察 ALARM 只在等级跃迁时出现，NOTIFY 只在阶梯判据满足时出现。
+    </p>
+    <p class="hint warnbox">
+      <b>为什么默认勾选「可观察判据表」</b>：固件默认表 L1 要 <code>below_frames ≥ 20</code>，
+      而判决核在 <code>below_frames</code> 到 <code>release_frames(10)</code> 就确定性解除并清零；
+      L2 要 <code>alarm=2</code>（积分 &gt; 25）且 <code>below ≥ 8</code>，两者互斥。
+      即<b>默认表在默认参数下基本不可达</b>（已在 <code>html/tests/test_fsm.js</code> F5 记账）。
+      勾选即注入 <code>below_frames=0</code> 的判据表，便于观察升级路径；取消勾选回到固件默认表。
+    </p>
+  </section>
+
+  <section class="panel wide">
+    <h2>总线指令（与固件同一指令面）</h2>
+    <div class="row">
+      <input id="cmd" type="text" value="STATUS" placeholder="PING / STATUS / ACK &lt;hex64&gt; &lt;method&gt; / RECLAIM &lt;upto_seq&gt;">
+      <button id="btn-cmd">发送</button>
+    </div>
+    <div class="row wrap">
+      <button data-cmd="PING" class="ghost">PING</button>
+      <button data-cmd="STATUS" class="ghost">STATUS</button>
+      <button id="btn-ack" class="ghost">ACK（配对待应答）</button>
+      <button data-cmd="ARM 1" class="ghost danger">ARM（应被拒）</button>
+      <button data-cmd="RECLAIM 0" class="ghost">RECLAIM（自愈）</button>
+      <button data-degrade="1" class="ghost danger">注入降级（擦锚点）</button>
+    </div>
+    <p class="hint">
+      <code>SET_MODE / SET_THRESHOLD / ARM / DISARM</code> 属总线运营指令，watchdog 域无对应语义 →
+      明确返回 <code>unsupported_in_watchdog_domain</code>，<b>不静默接受</b>。
+    </p>
+  </section>
+
+  <section class="panel">
+    <h2>事件流</h2>
+    <div id="events" class="events"></div>
+  </section>
+
+  <section class="panel wide">
+    <h2>最近记录（seq 单调；hash 由固件侧产出，此处不显示）</h2>
+    <table class="records">
+      <thead><tr><th>seq</th><th>type</th><th>ts</th><th>摘要</th></tr></thead>
+      <tbody id="records"><tr><td colspan="4" class="dim">（空）</td></tr></tbody>
+    </table>
+  </section>
+</main>
+
+<footer>
+  <p>
+    真理在固件：<code>fw/tests/</code> 2243 断言 + <code>seal-golden.txt</code> 字节等价。
+    本页只做「政策可观察」，不重算哈希、不冒充链上证据。
+  </p>
+</footer>
+
+<script src="/core/schema.js"></script>
+<script src="/core/watchdog-physic.js"></script>
+<script src="/core/watchdog-escalate.js"></script>
+<script src="/core/witness-chain.js"></script>
+<script src="/core/watchdog-fsm.js"></script>
+<script src="/core/mock-bus.js"></script>
+<script src="/core/bus-client.js"></script>
+<script src="/web/app.js"></script>
+</body>
+</html>

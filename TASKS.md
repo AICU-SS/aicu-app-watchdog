@@ -23,7 +23,7 @@
 **当前：**
 
 ```
-- [进行中] 豆包AI/治理轮 · 2026-12-15 · doc/**(三层截断) + fw/**(inc→src 扁平、specs/seal/bus vendor、Makefile、tests/) + html/**(core+web+tests) + README/TASKS · 按《App 仓治理执行方案》做四阶段治理（doc 分层 → 固件解耦 → HTML 前端 → 收尾）
+- [已完成 2026-12-15] 豆包AI/治理轮 · 2026-12-15 · doc/**(三层截断) + fw/**(inc→src 扁平、specs/seal/bus vendor、Makefile、tests/) + html/**(core+web+tests) + README/TASKS · 按《App 仓治理执行方案》做四阶段治理（doc 分层 → 固件解耦 → HTML 前端 → 收尾）——四阶段全部落地，见 §6
 ```
 
 ---
@@ -40,6 +40,7 @@ AICU-SS **第一应用锚**（2026-12-14 归档 → 2026-12-15 解除归档）�
 | 战略层定稿 + 架构约束复核 | ✅ 已落地 | 提交 `238cf13`：方案阐述 + 证据链汇编，架构约束复核新增 4 条，S1 扩充 N1–N6 |
 | PLX 血氧解析（DIY 数据源） | ✅ 已落地（2026-12-15） | `fw/src/ble_spo2.c` + `fw/tests/test_spo2.c`：**51 断言全过**；`.ino` 已订阅 `0x2A5E` 并在 STATUS 输出血氧三态 |
 | 固件层解耦（2026-12-15 治理轮） | ✅ 已落地 | `inc/` 扁平化进 `fw/src/`；主仓 `impl/`+`specs/` 抄本 8 个 + `.vendor/impl.lock`（`verify` → `VERIFY OK (29 mappings)`）；自研 `wd_sha256` 删除、链内核换 `aicu_seal_chain_hash`（golden 对拍 35 断言）；新增 `wd_anchor_backend`（锚点契约适配，54 断言）+ `wd_bus_endpoint`（bridge 层，50 断言）；`fw/Makefile` 统一构建。**全量 2243 断言全绿**，见 §6 |
+| HTML 调试台（2026-12-15 治理轮） | ✅ 已落地 | `html/{core,web,tests}` 全量重建为**真状态机**（硬编码 fw 政策，非随机 mock）：判决核 / 升级阶梯 / 会话发射政策 / 指令面四层可观察；**415 断言 7 套件全绿**（含 fw 头文件逐值对拍、真 HTTP E2E、页面接线静态校验）+ 真浏览器实跑取证。见 §6 与 `html/README.md` |
 | 见证链骨架 | 🟡 S1-1~S1-4 + N1/N2/N3 + S1 集成收口已实现，S2/S3 占位 | 提交 `6129eda`（CRC-32 + 锚点双槽）+ `496c4bb`（直写持久化区，掉电矩阵）+ `b3a6807`（虚拟总线）+ `2fba329`（N1 升级阶梯）+ `675be11`（N2 移交数据包）+ `a05089f`（帧线格式显式化）+ `ced63f9`（wd_session 见证会话）+ `0a2270b`（.ino 接线）：见证链侧测试 **1758 断言全过** + 19 项反向验证；`wd_contract.c`/`wd_view.c`/`wd_svcport.c` 仍占位 |
 | 占位规范遵守情况 | ✅ 符合 | 占位返回 `WD_ERR_NOT_IMPLEMENTED`，禁 `WD_OK`、禁空函数体（见各文件头注释） |
 | 对齐宪法版本 | ✅ **已声明（v0.9）** | README 顶部「对齐声明」块：宪法 v0.9（tag `v0.9`=`d281ac2`）+ 对齐层级（第一应用锚·医疗看护域参考实现）+ 技术债清单 TD-1~TD-7（A1，2026-10-22） |
@@ -105,6 +106,26 @@ AICU-SS **第一应用锚**（2026-12-14 归档 → 2026-12-15 解除归档）�
   只跑普通构建发现不了，ASan/UBSan 双跑是刚需。
 
 ## 6. 完成记录
+
+- **2026-12-15**：**四阶段治理轮 · 阶段3（HTML 调试台）+ 阶段4（收尾）**。
+  html/ 从零重建为 **A 型（硬编码真实状态机）**：`core/schema.js`（枚举逐字抄 fw 头文件，
+  带 PROVENANCE）、`core/watchdog-physic.js`（判决核逐行对照 wd_physic.c）、
+  `core/watchdog-escalate.js`（判据表求值 + 超时保守口径）、`core/witness-chain.js`
+  （记录顺序模拟，**hash=null**——前端不重算封印，避免第三份真理）、
+  `core/watchdog-fsm.js`（会话发射政策：TELEMETRY/ALARM 沿迹去重/NOTIFY/ACK 配对/降级只读）、
+  `core/mock-bus.js`（指令面 1:1 对齐 wd_bus_endpoint.c，含拒绝面）、`core/bus-client.js`（传输层二选一）；
+  `web/`（零依赖 serve.js + index.html + app.js + style.css）；`tests/` 7 套件 **415 断言全绿**，
+  其中 `test_schema.js` **真解析 fw 头文件逐值对拍**、`e2e_http_test.js` 走真 HTTP、
+  `test_page.js` 做接线静态校验。
+  **真浏览器实跑（内置浏览器）**：跑一段波形 → `head_seq=24`、`TELEMETRY 20 / ALARM 3 / NOTIFY 1`，
+  ALARM 只在 lv 0→1→2 跃迁处出现，L1 通知 `channel_mask=3`；`ACK <hex64> 1` → ret=0、pending 归零、
+  ACK 计数 +1；`ARM 1` → ret=-2 `unsupported_in_watchdog_domain`。修掉一个真 bug：
+  classic script 共享全局作用域导致 5 个模块都写 `const S` → `Identifier 'S' has already been declared`，
+  已给各模块套 IIFE 并记进 html/README。
+  **实测发现（待拍板，未擅改）**：固件**默认判据表**在默认参数 + 真实判决核下基本不可达
+  （L1 要 `below_frames≥20`，但判决核到 `release_frames(10)` 就解除清零；L2 要 `alarm=2` 且
+  `below≥8`，两者互斥）→ 默认表更像占位示例。调试台因此默认注入 `below_frames=0` 的
+  「可观察判据表」并在页面上写明理由；是否按 `release_frames` 口径重定默认表属临床参数，待用户拍板。
 
 - **2026-12-15**：**四阶段治理轮 · 阶段1+2**（按《App 仓治理执行方案》，分类选折中 C）。
   **阶段1（doc 三层截断）**：`doc/` 按「改此章是否迫使改代码」分 `🔵-physical/` `🟠-decision/` `🟣-产品/`

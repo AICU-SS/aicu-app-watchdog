@@ -29,7 +29,9 @@
 | BLE 心率通道 | **客户端完成，待真机 bench** | GATT 客户端：扫描（名称前缀 `AICU-VITAL-` / 广播含 `0x180D`）→ 连接 → 订阅 `0x2A37` → `ble_hrm_parse` 按 flags 解析。历史：小米手环 5 因"广播中无心率值"废弃，华为手环 9 因"行为不可控且无血氧"放弃 |
 | BLE 血氧通道 | **新增（2026-12-15），待真机 bench** | 订阅 PLX `0x2A5E` → `ble_spo2_parse` 解析 SpO₂ + 脉率 + 状态位；x86 51 断言全过。血氧只记录不判决；设备不提供 `0x1822` 时标记 unsupported，不影响心率通道 |
 | 本地提示输出 | 已完成 | 蜂鸣器 + LED 由提示逻辑驱动；「提示不解除」缺陷已修（S0-4：持续回落自动解除） |
-| 语义层原型（S0 + S1-1） | S0 已执行，S1-1 已落地 | 判决核迁入 `fw/`（`wd_physic`）+ HRM 规范解析 + 可信时间（x86 295 断言全过）；S1-1 链式哈希 `wd_chain` + 自包含 SHA-256 已实现（x86 44 断言全过，KAT v1 12/12），见 `fw/README.md` |
+| 语义层原型（S0 + S1-1） | S0 已执行，S1-1 已落地 | 判决核迁入 `fw/`（`wd_physic`）+ HRM 规范解析 + 可信时间；S1-1 链式哈希 `wd_chain` 已实现，内核换为主仓 `sha256.c` + `aicu_seal_chain_hash`（字节等价有 golden 对拍）。见 `fw/README.md` |
+| 固件层治理（2026-12-15） | ✅ 完成 | `inc/` 扁平进 `src/`；主仓 29 条 vendoring 映射（`verify OK`）；自研 `wd_sha256` 删除；`wd_vbus`/`wd_anchor` 按分类铁律**保留不换**，另加 `wd_anchor_backend` 适配层；新增 `wd_bus_endpoint` bridge 层；`fw/Makefile` 统一构建。**2243 断言全绿** |
+| 调试台（HTML，2026-12-15） | ✅ 完成 | `html/` 改为真状态机：判决核 + 升级阶梯 + 会话发射政策 + 指令面四层在浏览器里可观察。**415 断言全绿**，含 schema 与 fw 头文件逐值对拍、真 HTTP E2E、真浏览器实跑记录 |
 | 硬件优化 | 未开始 | DIY 设备为器件级选型，PCB 未打样 |
 | 系统集成 | 未开始 | 等待 DIY 设备实物 |
 | 战略与方案（文档） | ✅ 已定稿 | `doc/🟠-decision/03-见证链架构.md`（两层抽象 / 升级阶梯 / 跨域适配 / 算力归因 / 支付方）+ `doc/🟠-decision/04-证据链规格.md`（外部实证汇编）；架构约束复核：原 8 条成立 + 新增 4 条，无方向性冲突 |
@@ -109,18 +111,27 @@ aicu-app-watchdog/              # 本目录即 git 根
 ├── CHANGELOG.md                # 版本演进
 ├── LICENSE                     # Apache 2.0
 ├── fw/                         # 固件（唯一固件目录）
-│   ├── README.md               #   实现状态 + 各模块构建命令
-│   ├── inc/                    #   头文件（wd_* 内核 + ble_* 协议解析）
-│   ├── src/                    #   实现
+│   ├── README.md               #   模块状态表 + 两条「不替换」理由 + 构建/测试
+│   ├── Makefile                #   gcc/mingw32-make：testall / testrun / seal_equiv / clean
+│   ├── src/                    #   扁平源码：wd_* 内核 + ble_* 协议 + 主仓抄本 + 两个治理新增模块
+│   ├── specs/                  #   主仓 specs/ 抄本（7 个头，只读）
+│   ├── sim/                    #   假介质（RAM + 撕写 / IO 失败注入）
+│   ├── tests/                  #   13 个测试程序（2243 断言）+ kat/ 黄金向量与 seal-golden
+│   ├── .vendor/impl.lock       #   vendoring 锁（vendor_impl.ps1 verify 校验）
+│   ├── _archive/rcc14dog-legacy/  # 历史 sketch 归档
 │   └── rcc14dog/rcc14dog.ino   #   Arduino 主程序（ESP32-C6，GATT 客户端）
-├── doc/                        # 参考文档（设计 / 计划 / 证据 / DIY 设备规格）
-│   └── README.md               #   文档索引与阅读顺序
-└── html/                       # 其余软件文件
-    ├── x86-emu/                #   x86 对拍测试（a× 断言 + kat/ 黄金向量）
-    └── algorithm/              #   历史 exe 产物（判决核已于 S0-1 迁入 fw/）
+├── doc/                        # 参考文档（三分：🔵物理 / 🟠判决 / 🟣产品）
+│   └── README.md               #   三层导航入口 + 阅读顺序 + CONTROL 同步表
+└── html/                       # 调试台（真状态机，非 mock 随机）
+    ├── README.md               #   定位 + 指令面 + 「默认判据表不可达」口径
+    ├── core/                   #   schema / 判决核 / 升级阶梯 / 会话状态机 / 链模拟 / 总线 / 客户端
+    ├── web/                    #   serve.js（零依赖）+ index.html + app.js + style.css
+    └── tests/                  #   7 套件 415 断言（含 schema 与 fw 头文件逐值对拍、真 HTTP E2E）
 ```
 
-**为什么这么分**：`fw/` 只有一事——能在板子上跑的东西；`doc/` 只有一事——给人读的参考；`html/` 收其余一切软件文件（测试、工具、历史二进制）。三分之后，"这个文件属于哪"不再需要讨论。
+**为什么这么分**：`fw/` 只有一事——能在板子上跑的东西；`doc/` 只有一事——给人读的参考；
+`html/` 只有一事——在浏览器里看固件政策怎么走（不产哈希，不冒充证据）。
+三分之后，"这个文件属于哪"不再需要讨论。固件的真理在 `fw/tests/`，调试台只是观察窗。
 
 ---
 
@@ -148,7 +159,8 @@ aicu-app-watchdog/              # 本目录即 git 根
 - Arduino IDE 2.0+
 - ESP32 开发板支持包
 - 内置 BLE 库（无需额外安装）
-- ⚠️ 上板构建须把 `fw/src/*.c` 一并编入（Arduino IDE 不自动编译 sketch 目录外的源文件；`.ino` 用相对 include `../inc/` 引用头文件，因为 sketch 在 `fw/rcc14dog/`）
+- ⚠️ 上板构建须把 `fw/src/*.c` 一并编入（Arduino IDE 不自动编译 sketch 目录外的源文件；`.ino` 用相对 include `../src/` 引用头文件，因为 sketch 在 `fw/rcc14dog/`）。**注意**：`src/` 里含主仓抄本（`sha256.c` / `aicu_seal*.c` / `aicu_bus_handler.c`），一律不得手改——要改去主仓母版再 `vendor_impl.ps1 sync`
+- 🖥️ x86 侧（PC 上跑测试）另需 gcc + make：`cd fw && mingw32-make testrun`（末行 `ALL GREEN` 即 13 个程序 2243 断言全过）
 
 ### 配置参数
 
@@ -211,13 +223,13 @@ struct SystemConfig {
 5. **ActuatorManager** - 执行器控制（蜂鸣器/LED）
 6. **SerialCommandManager** - 串口命令
 
-### 协议解析（fw/src/ble_hrm.c · ble_spo2.c）
+### 协议解析（fw/src/ble_parse.c · ble_spo2.c）
 
-两套解析器都遵守同三条纪律：**不信长度**（字段不足整包拒收，不部分采用）、**不做单位/格式猜测**（只按规范 flags 走）、**丢弃不等于静默**（解析失败计数并把原始状态位交回调用方，让上层能产出带原因的记录）。`ble_spo2` 的 51 项断言在 `html/x86-emu/test_spo2.c`。
+两套解析器都遵守同三条纪律：**不信长度**（字段不足整包拒收，不部分采用）、**不做单位/格式猜测**（只按规范 flags 走）、**丢弃不等于静默**（解析失败计数并把原始状态位交回调用方，让上层能产出带原因的记录）。`ble_spo2` 的 51 项断言在 `fw/tests/test_spo2.c`。
 
 ### 判决核（fw/src/wd_physic.c）
 
-由 `html/algorithm/physical_algorithm.{h,c}` 迁入（S0-1）：一阶/二阶差分 + 异常偏差积分 + 自适应动态阈值 θ(t) + 分级判决（0 正常 / 1 预警 / 2 高危）+ 确定性解除（持续低于阈值 N 帧 → 积分清零、等级归零）。它是 AICU-SS 数学模型 θ(t) = a + b·w(t) + c·u(t) 的原型，也是本仓被称为「第一应用锚」的依据之一。**判决只吃心率**；血氧走记录通道，不进入 `wd_physic`。
+由 `html/algorithm/physical_algorithm.{h,c}` 迁入（S0-1，源文件已于治理轮归档/清除）：一阶/二阶差分 + 异常偏差积分 + 自适应动态阈值 θ(t) + 分级判决（0 正常 / 1 预警 / 2 高危）+ 确定性解除（持续低于阈值 N 帧 → 积分清零、等级归零）。它是 AICU-SS 数学模型 θ(t) = a + b·w(t) + c·u(t) 的原型，也是本仓被称为「第一应用锚」的依据之一。**判决只吃心率**；血氧走记录通道，不进入 `wd_physic`。浏览器里同一套政策可在 `html/` 调试台直接观察（`node web/serve.js`）。
 
 ### 提示逻辑
 
@@ -250,5 +262,6 @@ Apache 2.0 License - 详见 LICENSE 文件
 
 ---
 
-> *当前状态（2026-12-15）：S0 语义层原型（判决核 / HRM 规范解析 / 可信时间）x86 295 断言全过；S1-1 链式哈希 x86 44 断言全过 + 主仓 KAT v1 对拍；PLX 血氧解析 51 断言全过。**`.ino` 未编译验证**——本机无 Arduino 工具链，只做了括号平衡与新符号顺序核对；DIY 设备实物 bench 未做。*
+> *当前状态（2026-12-15）：四阶段治理轮完成前三阶段。固件侧 **2243 断言全绿**（13 个程序，`fw/Makefile` 一条命令跑完），含哈希内核换源的 golden 字节等价对拍（35 断言）；调试台侧 **415 断言全绿**（7 套件），含 schema 与 fw 头文件逐值对拍与真 HTTP E2E，并已在真浏览器实跑。**`.ino` 未编译验证**——本机无 Arduino 工具链，只做了括号平衡与新符号顺序核对；DIY 设备实物 bench 未做。*
+> *两项待拍板的跨层口径：① 固件默认判据表在默认参数下基本不可达（L1 要 `below_frames≥20`，而判决核 10 帧即解除清零；L2 的 `alarm=2` 与 `below≥8` 互斥）——属临床参数，未在治理轮擅改，见 `html/README.md`；② 锚点适配层对 `write_pointer > 0xFFFFFFFF` 选择**拒绝而非静默截断**（与治理方案原文的「截断」不同），理由写在 `fw/src/wd_anchor_backend.h`。*
 > *战略层已定稿：方案阐述 + 证据链 + 架构约束复核（新增约束 9–12、S1 需求 N1–N6）。*

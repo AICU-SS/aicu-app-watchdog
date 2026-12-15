@@ -13,8 +13,10 @@ const C = require('../core/witness-chain.js');
 const F = require('../core/watchdog-fsm.js');
 const M = require('../core/mock-bus.js');
 
-// 与 test_fsm 同口径的判据表：below_frames 门限置 0，让「判决等级」一维即可触发通知
-// （默认表门限在真实判决核下不可达，见 test_fsm F5 的实测记账）
+// 本套件只测脚本面（PING/STATUS/ACK/RECLAIM + 拒绝面），所以用 below_frames=0 的
+// 表把「判决等级」一维当作通知触发器，一条样本就能造出待应答通知。
+// 这不是在验证判据表可达性——那由本仓 test_fsm.js F5 与固件 test_s1_session.c G3e
+// 各自用真实默认表锁定。
 const T = [
   { level: 1, minAlarm: 1, belowFrames: 0, channelMask: S.ESC.CHANNEL_APP | S.ESC.CHANNEL_SMS, ackTimeoutS: 120 },
   { level: 2, minAlarm: 2, belowFrames: 0, channelMask: S.ESC.CHANNEL_APP | S.ESC.CHANNEL_SMS | S.ESC.CHANNEL_CALL, ackTimeoutS: 60 },

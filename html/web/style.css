@@ -99,13 +99,6 @@ button.danger { border-color: #5a2c2c; color: #e08f8b; }
 button.danger:hover { background: #2a1a1a; }
 
 .hint { margin: 10px 0 0; color: var(--dim); font-size: 12px; }
-.hint.warnbox {
-  border-left: 3px solid var(--warn);
-  padding: 6px 10px;
-  background: #1e1a10;
-  color: #cbb794;
-}
-.hint.warnbox b { color: var(--warn); }
 
 /* ---- 事件流 ---- */
 .events {

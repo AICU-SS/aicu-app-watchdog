@@ -16,8 +16,8 @@ const F = require('../core/watchdog-fsm.js');
 
 const ST = S.STATUS;
 
-// 便于观察的判据表：below_frames 门限置 0（前端只驱动「判决等级」这一维，
-// below_frames 的抑制/解除由判决核负责，见 F1 末尾的实测记账）
+// 便于观察的判据表：below_frames 门限置 0（F1–F4 只驱动「判决等级」这一维，
+// below_frames 的抑制/解除由判决核负责；F5 另用真实默认表做可达性回归）
 const T = [
   { level: 1, minAlarm: 1, belowFrames: 0, channelMask: S.ESC.CHANNEL_APP | S.ESC.CHANNEL_SMS, ackTimeoutS: 120 },
   { level: 2, minAlarm: 2, belowFrames: 0, channelMask: S.ESC.CHANNEL_APP | S.ESC.CHANNEL_SMS | S.ESC.CHANNEL_CALL, ackTimeoutS: 60 },

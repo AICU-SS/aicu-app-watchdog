@@ -9,10 +9,8 @@
  *   3) 介质重放（wd_chain_replay）：干净链通过 / 中段篡改定位 seq /
  *      坏 magic 视为写前沿（污染交锚点层）/ 半帧不停摆。
  *
- * 构建与运行（见 ../README.md）：
- *   gcc -std=c11 -Wall -Wextra -Wpedantic -Isrc -Isim \
- *       tests/test_s1.c src/wd_sha256.c src/wd_chain.c \
- *       -o test_s1 && ./test_s1
+ * 构建与运行：
+ *   cd fw && make test_s1   （或 make testrun 跑全套）
  *
  * 退出码：0 = 全部通过；1 = 有失败。
  */

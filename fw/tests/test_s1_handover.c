@@ -15,12 +15,7 @@
  *   T5 尺寸预算：典型 5 帧包 << 16KB 上限（15 秒窄带推送）
  *
  * 构建与运行：
- *   gcc -std=c11 -Wall -Wextra -Wpedantic -Isrc -Isim \
- *       tests/test_s1_handover.c src/wd_handover.c \
- *       src/wd_record.c src/wd_escalate.c \
- *       src/wd_crc32.c src/wd_dwregion.c \
- *       src/wd_anchor.c src/wd_chain.c \
- *       src/wd_sha256.c -o test_s1_handover && ./test_s1_handover
+ *   cd fw && make test_s1_handover   （或 make testrun 跑全套）
  *
  * 退出码：0 = 全部通过；1 = 有失败。
  */

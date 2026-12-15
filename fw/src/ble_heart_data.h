@@ -6,7 +6,7 @@
  *       猜字节逻辑——那种逻辑会把厂商私有数据错当成心率，是假数据源。
  * 阶段：S0-2
  * 上游：Bluetooth SIG Heart Rate Service 1.0（0x2A37 flags 位布局，
- *      2026-10-18 经多源核实，见 html/x86-emu/algorithm_verification.md §2）；
+ *      2026-10-18 经多源核实，见 fw/tests/algorithm_verification.md §2）；
  *      doc/🟠-decision/01-开发计划.md S0-2
  *
  * 0x2A37 值布局（本解析器的规范依据）：

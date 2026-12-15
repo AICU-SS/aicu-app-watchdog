@@ -14,12 +14,7 @@
  *      L2 呼叫记录入链（时间维度升级，不重发、不改旧记录）
  *
  * 构建与运行：
- *   gcc -std=c11 -Wall -Wextra -Wpedantic -Isrc -Isim \
- *       tests/test_s1_escalate.c src/wd_escalate.c \
- *       src/wd_record.c src/wd_crc32.c \
- *       src/wd_dwregion.c src/wd_anchor.c \
- *       src/wd_chain.c src/wd_sha256.c \
- *       -o test_s1_escalate && ./test_s1_escalate
+ *   cd fw && make test_s1_escalate   （或 make testrun 跑全套）
  *
  * 退出码：0 = 全部通过；1 = 有失败。
  */
@@ -71,14 +66,14 @@ static void test_default_table(void)
     /* L1 通知 */
     CHECK(t[0].level == 1u);
     CHECK(t[0].min_alarm == 1u);
-    CHECK(t[0].below_frames == 20u);
+    CHECK(t[0].below_frames == 6u);
     CHECK(t[0].channel_mask ==
           (WD_ESC_CHANNEL_APP | WD_ESC_CHANNEL_SMS));
     CHECK(t[0].ack_timeout_s == 120u);
     /* L2 呼叫 */
     CHECK(t[1].level == 2u);
     CHECK(t[1].min_alarm == 2u);
-    CHECK(t[1].below_frames == 8u);
+    CHECK(t[1].below_frames == 3u);
     CHECK(t[1].channel_mask ==
           (WD_ESC_CHANNEL_APP | WD_ESC_CHANNEL_SMS | WD_ESC_CHANNEL_CALL));
     CHECK(t[1].ack_timeout_s == 60u);
@@ -88,6 +83,14 @@ static void test_default_table(void)
     CHECK(t[1].ack_timeout_s < t[0].ack_timeout_s);/* 升级更急      */
     CHECK(t[1].channel_mask & WD_ESC_CHANNEL_CALL);/* 通道更重      */
     CHECK((t[0].channel_mask & WD_ESC_CHANNEL_CALL) == 0u); /* L1 不呼叫 */
+    /* 可达性硬上界（2026-12-15 重定）：判决核 below_frames 只能观测到
+     * 0..release_frames-1（默认 9），>=10 的门限永不可达——原默认表
+     * L1=20 就踩了这个坑；L2 还要同时满足 integral>danger_thr(25)，
+     * 而低于阈值期间积分每帧 ×0.9，从上限 50 起算只在 n<=6 时成立。
+     * 端到端证明见 test_s1_session.c G3e。 */
+    CHECK(t[0].below_frames < 10u);
+    CHECK(t[1].below_frames < 10u);
+    CHECK(t[1].below_frames <= 6u);
 }
 
 /* =========================================================================
@@ -121,18 +124,18 @@ static void test_evaluate(void)
     }
     /* 正常判决不升级 */
     eval_one(t, n, 0u, 100u, 0u);
-    /* L1 边界：恰好 20 帧触发，差 1 帧不触发 */
-    eval_one(t, n, 1u, 20u, 1u);
-    eval_one(t, n, 1u, 19u, 0u);
+    /* L1 边界：恰好 6 帧触发，差 1 帧不触发 */
+    eval_one(t, n, 1u, 6u, 1u);
+    eval_one(t, n, 1u, 5u, 0u);
     /* L1 内无论持续多久都只到 L1（L2 要求 alarm>=2） */
     eval_one(t, n, 1u, 200u, 1u);
-    /* L2 边界：恰好 8 帧；差 1 帧时 L1 也不满足（10<20）→ 0 级 */
-    eval_one(t, n, 2u, 8u, 2u);
-    eval_one(t, n, 2u, 7u, 0u);
+    /* L2 边界：恰好 3 帧；差 1 帧时 L1 也不满足（2<6）→ 0 级 */
+    eval_one(t, n, 2u, 3u, 2u);
+    eval_one(t, n, 2u, 2u, 0u);
     eval_one(t, n, 2u, 25u, 2u);
-    /* 收紧语义的招牌案例：高危 + 持续 10 帧 —— L1 还嫌不够久（<20），
-     * L2 却已够（>=8）：越严重越不需要等，直接呼叫 */
-    eval_one(t, n, 2u, 10u, 2u);
+    /* 收紧语义的招牌案例：高危 + 持续 5 帧 —— L1 还嫌不够久（<6），
+     * L2 却已够（>=3）：越严重越不需要等，直接呼叫 */
+    eval_one(t, n, 2u, 5u, 2u);
     /* alarm 超域（防御）：仍取最高业务级，不越界到不存在的 3 级 */
     eval_one(t, n, 3u, 200u, 2u);
 

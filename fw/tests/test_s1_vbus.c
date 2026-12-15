@@ -14,11 +14,7 @@
  *   D6 正常态 reclaim：部分拒绝 / 整区后可继续写
  *
  * 构建与运行：
- *   gcc -std=c11 -Wall -Wextra -Wpedantic -Isrc -Isim \
- *       tests/test_s1_vbus.c src/wd_crc32.c src/wd_anchor.c \
- *       src/wd_dwregion.c src/wd_chain.c \
- *       src/wd_sha256.c src/wd_vbus.c \
- *       -o test_s1_vbus && ./test_s1_vbus
+ *   cd fw && make test_s1_vbus   （或 make testrun 跑全套）
  *
  * 退出码：0 = 全部通过；1 = 有失败。
  */

@@ -1,7 +1,7 @@
 /*
  * ble_parse.c - BLE 心率测量解析（S0-2）
  *
- * 状态: 已实现（x86 测试见 html/x86-emu/test_s0.c）
+ * 状态: 已实现（x86 测试见 fw/tests/test_s0.c）
  * 计划: doc/🟠-decision/01-开发计划.md S0-2
  * 上游: Bluetooth SIG Heart Rate Service 1.0（0x2A37）
  *

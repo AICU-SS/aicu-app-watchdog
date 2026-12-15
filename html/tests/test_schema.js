@@ -155,7 +155,7 @@ for (let i = 0; i < parsed.length; i++) {
 // 逐级收紧的量化事实（方案里写死的那四条）
 const [L1, L2] = S.DEFAULT_ESC_TABLE;
 H.ok(L2.minAlarm > L1.minAlarm, 'L2 min_alarm 更高（2 > 1）');
-H.ok(L2.belowFrames < L1.belowFrames, 'L2 持续帧门限更低（8 < 20）');
+H.ok(L2.belowFrames < L1.belowFrames, 'L2 持续帧门限更低（' + L2.belowFrames + ' < ' + L1.belowFrames + '）');
 H.ok(L2.ackTimeoutS < L1.ackTimeoutS, 'L2 应答超时更短（60 < 120）');
 H.ok(L2.channelMask > L1.channelMask, 'L2 通道更多（含 CALL）');
 
@@ -174,6 +174,19 @@ H.near(P.warnThr, expectParams[4], 1e-6, 'params.warnThr');
 H.near(P.dangerThr, expectParams[5], 1e-6, 'params.dangerThr');
 H.near(P.releaseIntegral, expectParams[6], 1e-6, 'params.releaseIntegral');
 H.near(P.releaseFrames, expectParams[7], 1e-9, 'params.releaseFrames');
+
+// ---- 默认表可达性（配置层的自洽约束，2026-12-15 重定默认表时立）----
+// 判决核到 release_frames 就解除清零 → below_frames 只能观测到 release_frames-1
+// 任何 >= 它的门限都永远发不出通知（原默认表 20 帧即此坑）
+H.ok(L1.belowFrames < P.releaseFrames, '默认表 L1 帧门限 < release_frames（可达）');
+H.ok(L2.belowFrames < P.releaseFrames, '默认表 L2 帧门限 < release_frames（可达）');
+// L2 还要同时满足 integral > dangerThr，而阈下积分每帧 ×integralDecay：
+// 从 integralMax 起算，只有 n <= log(dangerThr/integralMax)/log(decay) 帧内才可能
+{
+  const maxFrames = Math.floor(Math.log(P.dangerThr / P.integralMax) / Math.log(P.integralDecay));
+  H.ok(L2.belowFrames <= maxFrames,
+    '默认表 L2 帧门限 <= 积分衰减容许上界（' + L2.belowFrames + ' <= ' + maxFrames + '）');
+}
 
 // ---- PROVENANCE 不许指向不存在的文件 ----
 const REPO = path.resolve(__dirname, '..', '..');

@@ -1,14 +1,27 @@
 /*
  * wd_escalate.c - 升级阶梯（N1）
  *
- * 状态: 已实现（x86 测试见 html/x86-emu/test_s1_escalate.c）
+ * 状态: 已实现（x86 测试见 fw/tests/test_s1_escalate.c）
  * 计划: doc/🟠-decision/01-开发计划.md N1
  *
  * 默认表的两级（逐级收紧，L2 相对 L1）：
- *   L1 通知：alarm>=1、持续>=20 帧、APP|SMS、等应答 120s
- *   L2 呼叫：alarm>=2、持续>=8  帧、APP|SMS|CALL、等应答 60s
+ *   L1 通知：alarm>=1、持续>=6 帧、APP|SMS、等应答 120s
+ *   L2 呼叫：alarm>=2、持续>=3 帧、APP|SMS|CALL、等应答 60s
  * 「收紧」= 触发更快（持续帧门限更低）+ 升级更急（超时更短）+
  * 通道更重——越严重越不需要等、越没有耐心等。调参只换表不改码。
+ *
+ * ⚠️ below_frames 门限的可取值上界由判决核决定，不是随便写（2026-12-15 重定）：
+ *   ① 硬上界：wd_physic_update 在 φ<threshold 时累加 below_frames，
+ *      而 wd_physic_judge 一遇 below_frames >= release_frames(默认 10) 就
+ *      清零并强行归 0 级 → below_frames 实际只能观测到 0..9，
+ *      **任何 >=10 的门限都永不可达**（原默认表 L1=20 即踩此坑）；
+ *   ② 高级额外上界：低于阈值期间积分每帧 ×integral_decay(0.9)，
+ *      而 L2 还要求 alarm>=2（integral > danger_thr=25）。从积分上限
+ *      integral_max=50 起步，50·0.9^n > 25 只在 n≤6 时成立
+ *      → L2 的 below_frames 必须 ≤6 才可能同时满足两条。
+ *   取 L1=6 / L2=3：L1 需起始积分 > 10/0.9^6 ≈ 19.3，L2 需 > 25/0.9^3 ≈ 34.3，
+ *   在默认参数下都有余量；两级门限比 2:1，保留「越严重越不等」的形。
+ *   可达性由 tests/test_s1_escalate.c E1 的常量断言 + E0 的端到端波形锁定。
  */
 
 #include "wd_escalate.h"
@@ -69,8 +82,8 @@ static uint16_t get_u16(const uint8_t *b)
  * ---------------------------------------------------------------------- */
 static const wd_esc_step_t k_default_table[] = {
     /* level, min_alarm, below_frames, channel_mask,        ack_timeout_s */
-    { 1u,    1u,        20u,          WD_ESC_CHANNEL_APP | WD_ESC_CHANNEL_SMS, 120u },
-    { 2u,    2u,         8u,          WD_ESC_CHANNEL_APP | WD_ESC_CHANNEL_SMS |
+    { 1u,    1u,         6u,          WD_ESC_CHANNEL_APP | WD_ESC_CHANNEL_SMS, 120u },
+    { 2u,    2u,         3u,          WD_ESC_CHANNEL_APP | WD_ESC_CHANNEL_SMS |
                                      WD_ESC_CHANNEL_CALL,                     60u },
 };
 

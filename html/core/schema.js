@@ -140,11 +140,14 @@ const ESC = {
   ACK_SIZE: 44,
 };
 
-// 默认判据表（wd_escalate.c:70 k_default_table）——逐级收紧：
+// 默认判据表（wd_escalate.c k_default_table）——逐级收紧：
 // L2 相对 L1：min_alarm 更高、below_frames 更少、超时更短、通道更多。
+// 2026-12-15 重定：帧门限必须落在判决核可观测区间内（below_frames 到
+// release_frames(10) 就解除清零 → 只能观测 0..9；L2 另受积分 0.9/帧衰减
+// 约束，实际 <=6）。原表 20/8 属永不可达，已废弃。
 const DEFAULT_ESC_TABLE = [
-  { level: 1, minAlarm: 1, belowFrames: 20, channelMask: ESC.CHANNEL_APP | ESC.CHANNEL_SMS, ackTimeoutS: 120 },
-  { level: 2, minAlarm: 2, belowFrames: 8, channelMask: ESC.CHANNEL_APP | ESC.CHANNEL_SMS | ESC.CHANNEL_CALL, ackTimeoutS: 60 },
+  { level: 1, minAlarm: 1, belowFrames: 6, channelMask: ESC.CHANNEL_APP | ESC.CHANNEL_SMS, ackTimeoutS: 120 },
+  { level: 2, minAlarm: 2, belowFrames: 3, channelMask: ESC.CHANNEL_APP | ESC.CHANNEL_SMS | ESC.CHANNEL_CALL, ackTimeoutS: 60 },
 ];
 
 // 判决核默认参数（wd_physic.c:22 wd_physic_default_params）

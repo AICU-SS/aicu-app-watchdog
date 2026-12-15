@@ -17,14 +17,7 @@
  *      （重启即异常事件，条件仍满足则重新通知——漏通知致命）
  *
  * 构建与运行：
- *   gcc -std=c11 -Wall -Wextra -Wpedantic -Isrc -Isim \
- *       tests/test_s1_session.c src/wd_session.c \
- *       src/wd_record.c src/wd_escalate.c \
- *       src/wd_handover.c src/wd_physic.c \
- *       src/wd_vbus.c src/wd_dwregion.c \
- *       src/wd_anchor.c src/wd_chain.c \
- *       src/wd_crc32.c src/wd_sha256.c \
- *       src/wd_time.c -o test_s1_session && ./test_s1_session
+ *   cd fw && make test_s1_session   （或 make testrun 跑全套）
  *
  * 退出码：0 = 全部通过；1 = 有失败。
  *
@@ -1107,6 +1100,97 @@ static void test_reboot_integration(void)
     }
 }
 
+/* G3e 默认判据表可达性（回归：默认表曾经一帧都发不出去）
+ *
+ * 背景（2026-12-15 发现并修）：默认表原写 L1=20 帧 / L2=8 帧，但判决核
+ * below_frames 一到 release_frames(10) 就清零并强归 0 级，且低于阈值期间
+ * 积分每帧 ×0.9（L2 还要求 integral>25 才够 alarm=2）——两条门限与观测
+ * 区间互斥，结果是「ALARM 会跃迁，但永远发不出 NOTIFY」。
+ * 本用例不用手工造场，走真实判决核动力学，验证两级都真的能触发。 */
+static void test_default_table_reachable(void)
+{
+    static ss_env_t e;
+    wd_session_t s;
+    wd_physic_params_t params;
+    wd_physic_field_t field;
+    wd_session_in_t in;
+    wd_session_out_t out;
+    wd_traj_point_t pt;
+    uint32_t ts = 1755001000u;
+    size_t i;
+    int got_l2 = 0;
+    int got_l1 = 0;
+
+    /* ---- ① L2：冲高到高危 → 回落到阈值下 3 帧内必须出 L2 通知 ---- */
+    ss_env_init(&e);
+    CHECK(ss_boot(&e, &s) == WD_OK);
+    ss_set_targets(&s);
+    wd_physic_params_default(&params);
+    wd_physic_init(&field, 100.0f);
+
+    /* 冲高：HR 160 连续 6 帧 → 积分饱和到上限 50、等级 2（阈值仍在上爬） */
+    for (i = 0; i < 6u; i++) {
+        CHECK(wd_physic_update(&field, 160, &params) == WD_OK);
+        CHECK(wd_physic_judge(&field, &params) == WD_OK);
+        ss_fill_in(&in, ts + (uint32_t)i, &field, &pt, 160, 0u);
+        CHECK(wd_session_update(&s, &in, &out) == WD_OK);
+    }
+    CHECK(field.alarm_level == WD_PHYSIC_LEVEL_DANGER);
+    CHECK(field.below_frames == 0u);   /* 阈值上爬期算不上「低于阈值」 */
+
+    /* 回落：HR 80 → below_frames 递增、积分按 0.9 衰减；第 3 帧到 L2 门限 */
+    for (i = 0; i < 8u && got_l2 == 0; i++) {
+        ts += 1u;
+        CHECK(wd_physic_update(&field, 80, &params) == WD_OK);
+        CHECK(wd_physic_judge(&field, &params) == WD_OK);
+        ss_fill_in(&in, ts, &field, &pt, 80, 0u);
+        CHECK(wd_session_update(&s, &in, &out) == WD_OK);
+        if (out.notify_level == 2u) {
+            got_l2 = 1;
+            CHECK(field.alarm_level == WD_PHYSIC_LEVEL_DANGER);
+            CHECK(field.below_frames == 3u);   /* = 默认表 L2 门限 */
+            CHECK(out.notify_channels ==
+                  (WD_ESC_CHANNEL_APP | WD_ESC_CHANNEL_SMS |
+                   WD_ESC_CHANNEL_CALL));
+        }
+    }
+    CHECK(got_l2 == 1);
+
+    /* ---- ② L1：慢速偏离把积分稳在 (warn_thr, danger_thr] → 阈值下 6 帧出 L1 ---- */
+    ss_env_init(&e);
+    CHECK(ss_boot(&e, &s) == WD_OK);
+    ss_set_targets(&s);
+    wd_physic_init(&field, 100.0f);
+
+    /* 20 帧 HR=102：误差被 0.05 学习率吃掉，积分 asymptote 32、实际 ~20，
+     * 等级停在 1（>10 且 <25），且 φ>=θ 故 below_frames 恒 0 */
+    for (i = 0; i < 20u; i++) {
+        CHECK(wd_physic_update(&field, 102, &params) == WD_OK);
+        CHECK(wd_physic_judge(&field, &params) == WD_OK);
+        ss_fill_in(&in, ts + (uint32_t)i, &field, &pt, 102, 0u);
+        CHECK(wd_session_update(&s, &in, &out) == WD_OK);
+    }
+    CHECK(field.alarm_level == WD_PHYSIC_LEVEL_WARN);
+    CHECK(field.below_frames == 0u);
+
+    /* 回落：HR 97 → 6 帧后积分仍 >10（warn 门限）→ L1 通知只走 APP|SMS */
+    for (i = 0; i < 10u && got_l1 == 0; i++) {
+        ts += 1u;
+        CHECK(wd_physic_update(&field, 97, &params) == WD_OK);
+        CHECK(wd_physic_judge(&field, &params) == WD_OK);
+        ss_fill_in(&in, ts, &field, &pt, 97, 0u);
+        CHECK(wd_session_update(&s, &in, &out) == WD_OK);
+        if (out.notify_level != 0u) {
+            got_l1 = 1;
+            CHECK(out.notify_level == 1u);   /* 不该越级到 L2 */
+            CHECK(field.below_frames == 6u); /* = 默认表 L1 门限 */
+            CHECK(out.notify_channels ==
+                  (WD_ESC_CHANNEL_APP | WD_ESC_CHANNEL_SMS));
+        }
+    }
+    CHECK(got_l1 == 1);
+}
+
 int main(void)
 {
     printf("=== S1 集成层测试：见证会话（wd_session）===\n");
@@ -1114,6 +1198,7 @@ int main(void)
     test_sample_loop();
     test_alarm_edge();
     test_esc_direct_l2();
+    test_default_table_reachable();
     test_esc_timeout_escalate();
     test_esc_clock_rollback();
     test_esc_episode_restart();

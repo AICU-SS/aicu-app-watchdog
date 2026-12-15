@@ -1,7 +1,7 @@
 /*
  * wd_time.c - 可信时间与夜间窗口（S0-3）
  *
- * 状态: 已实现（x86 测试见 html/x86-emu/test_s0.c）
+ * 状态: 已实现（x86 测试见 fw/tests/test_s0.c）
  * 计划: doc/🟠-decision/01-开发计划.md S0-3
  */
 

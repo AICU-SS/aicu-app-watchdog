@@ -48,19 +48,19 @@
       <button id="btn-sample">喂一帧</button>
       <button id="btn-ramp">跑一段波形（静息→抬升→回落）</button>
       <label>θ 初值 <input id="base" type="number" value="60" min="30" max="250" step="1"></label>
-      <label><input id="tbl" type="checkbox" checked> 可观察判据表</label>
       <button id="btn-reset" class="ghost">重置会话</button>
     </div>
     <p class="hint">
       波形设计：积分需要「持续高于阈值」才爬到 warn(10)/danger(25)；回落 10 帧触发确定性解除。
       观察 ALARM 只在等级跃迁时出现，NOTIFY 只在阶梯判据满足时出现。
     </p>
-    <p class="hint warnbox">
-      <b>为什么默认勾选「可观察判据表」</b>：固件默认表 L1 要 <code>below_frames ≥ 20</code>，
-      而判决核在 <code>below_frames</code> 到 <code>release_frames(10)</code> 就确定性解除并清零；
-      L2 要 <code>alarm=2</code>（积分 &gt; 25）且 <code>below ≥ 8</code>，两者互斥。
-      即<b>默认表在默认参数下基本不可达</b>（已在 <code>html/tests/test_fsm.js</code> F5 记账）。
-      勾选即注入 <code>below_frames=0</code> 的判据表，便于观察升级路径；取消勾选回到固件默认表。
+    <p class="hint">
+      <b>判据表 = 固件默认表</b>（与 <code>fw/src/wd_escalate.c</code> 逐值对拍）：
+      L1 <code>≥6 帧</code>、L2 <code>≥3 帧</code>。帧门限不能随便填大——判决核到
+      <code>release_frames(10)</code> 就解除清零，<code>below_frames</code> 只能观测到 0..9；
+      L2 还要同时满足 <code>alarm=2</code>（积分 &gt; 25），而阈下积分每帧 ×0.9，
+      从上限 50 起算只在 6 帧内成立。可达性由 <code>tests/test_fsm.js</code> F5 与
+      固件 <code>test_s1_session.c</code> G3e 两端锁死。
     </p>
   </section>
 
@@ -100,7 +100,7 @@
 
 <footer>
   <p>
-    真理在固件：<code>fw/tests/</code> 2243 断言 + <code>seal-golden.txt</code> 字节等价。
+    真理在固件：<code>fw/tests/</code> 2369 断言 + <code>seal-golden.txt</code> 字节等价。
     本页只做「政策可观察」，不重算哈希、不冒充链上证据。
   </p>
 </footer>

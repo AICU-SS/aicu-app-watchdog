@@ -39,8 +39,8 @@ AICU-SS **第一应用锚**（2026-12-14 归档 → 2026-12-15 解除归档）�
 | S0 判决核 / HRM 规范解析 / 可信时间 | ✅ 已落地 | 提交 `4cfff7d`：x86 测试 **295 断言全过**；`fw/src/wd_physic.c`、`ble_parse.c`、`wd_time.c` |
 | 战略层定稿 + 架构约束复核 | ✅ 已落地 | 提交 `238cf13`：方案阐述 + 证据链汇编，架构约束复核新增 4 条，S1 扩充 N1–N6 |
 | PLX 血氧解析（DIY 数据源） | ✅ 已落地（2026-12-15） | `fw/src/ble_spo2.c` + `fw/tests/test_spo2.c`：**51 断言全过**；`.ino` 已订阅 `0x2A5E` 并在 STATUS 输出血氧三态 |
-| 固件层解耦（2026-12-15 治理轮） | ✅ 已落地 | `inc/` 扁平化进 `fw/src/`；主仓 `impl/`+`specs/` 抄本 8 个 + `.vendor/impl.lock`（`verify` → `VERIFY OK (29 mappings)`）；自研 `wd_sha256` 删除、链内核换 `aicu_seal_chain_hash`（golden 对拍 35 断言）；新增 `wd_anchor_backend`（锚点契约适配，54 断言）+ `wd_bus_endpoint`（bridge 层，50 断言）；`fw/Makefile` 统一构建。**全量 2243 断言全绿**，见 §6 |
-| HTML 调试台（2026-12-15 治理轮） | ✅ 已落地 | `html/{core,web,tests}` 全量重建为**真状态机**（硬编码 fw 政策，非随机 mock）：判决核 / 升级阶梯 / 会话发射政策 / 指令面四层可观察；**415 断言 7 套件全绿**（含 fw 头文件逐值对拍、真 HTTP E2E、页面接线静态校验）+ 真浏览器实跑取证。见 §6 与 `html/README.md` |
+| 固件层解耦（2026-12-15 治理轮） | ✅ 已落地 | `inc/` 扁平化进 `fw/src/`；主仓 `impl/`+`specs/` 抄本 8 个 + `.vendor/impl.lock`（`verify` → `VERIFY OK (29 mappings)`）；自研 `wd_sha256` 删除、链内核换 `aicu_seal_chain_hash`（golden 对拍 35 断言）；新增 `wd_anchor_backend`（锚点契约适配，54 断言）+ `wd_bus_endpoint`（bridge 层，50 断言）；`fw/Makefile` 统一构建。**全量 2369 断言全绿**，见 §6 |
+| HTML 调试台（2026-12-15 治理轮） | ✅ 已落地 | `html/{core,web,tests}` 全量重建为**真状态机**（硬编码 fw 政策，非随机 mock）：判决核 / 升级阶梯 / 会话发射政策 / 指令面四层可观察；**423 断言 7 套件全绿**（含 fw 头文件逐值对拍、真 HTTP E2E、页面接线静态校验）+ 真浏览器实跑取证。见 §6 与 `html/README.md` |
 | 见证链骨架 | 🟡 S1-1~S1-4 + N1/N2/N3 + S1 集成收口已实现，S2/S3 占位 | 提交 `6129eda`（CRC-32 + 锚点双槽）+ `496c4bb`（直写持久化区，掉电矩阵）+ `b3a6807`（虚拟总线）+ `2fba329`（N1 升级阶梯）+ `675be11`（N2 移交数据包）+ `a05089f`（帧线格式显式化）+ `ced63f9`（wd_session 见证会话）+ `0a2270b`（.ino 接线）：见证链侧测试 **1758 断言全过** + 19 项反向验证；`wd_contract.c`/`wd_view.c`/`wd_svcport.c` 仍占位 |
 | 占位规范遵守情况 | ✅ 符合 | 占位返回 `WD_ERR_NOT_IMPLEMENTED`，禁 `WD_OK`、禁空函数体（见各文件头注释） |
 | 对齐宪法版本 | ✅ **已声明（v0.9）** | README 顶部「对齐声明」块：宪法 v0.9（tag `v0.9`=`d281ac2`）+ 对齐层级（第一应用锚·医疗看护域参考实现）+ 技术债清单 TD-1~TD-7（A1，2026-10-22） |
@@ -114,7 +114,7 @@ AICU-SS **第一应用锚**（2026-12-14 归档 → 2026-12-15 解除归档）�
   （记录顺序模拟，**hash=null**——前端不重算封印，避免第三份真理）、
   `core/watchdog-fsm.js`（会话发射政策：TELEMETRY/ALARM 沿迹去重/NOTIFY/ACK 配对/降级只读）、
   `core/mock-bus.js`（指令面 1:1 对齐 wd_bus_endpoint.c，含拒绝面）、`core/bus-client.js`（传输层二选一）；
-  `web/`（零依赖 serve.js + index.html + app.js + style.css）；`tests/` 7 套件 **415 断言全绿**，
+  `web/`（零依赖 serve.js + index.html + app.js + style.css）；`tests/` 7 套件 **423 断言全绿**，
   其中 `test_schema.js` **真解析 fw 头文件逐值对拍**、`e2e_http_test.js` 走真 HTTP、
   `test_page.js` 做接线静态校验。
   **真浏览器实跑（内置浏览器）**：跑一段波形 → `head_seq=24`、`TELEMETRY 20 / ALARM 3 / NOTIFY 1`，
@@ -122,10 +122,20 @@ AICU-SS **第一应用锚**（2026-12-14 归档 → 2026-12-15 解除归档）�
   ACK 计数 +1；`ARM 1` → ret=-2 `unsupported_in_watchdog_domain`。修掉一个真 bug：
   classic script 共享全局作用域导致 5 个模块都写 `const S` → `Identifier 'S' has already been declared`，
   已给各模块套 IIFE 并记进 html/README。
-  **实测发现（待拍板，未擅改）**：固件**默认判据表**在默认参数 + 真实判决核下基本不可达
-  （L1 要 `below_frames≥20`，但判决核到 `release_frames(10)` 就解除清零；L2 要 `alarm=2` 且
-  `below≥8`，两者互斥）→ 默认表更像占位示例。调试台因此默认注入 `below_frames=0` 的
-  「可观察判据表」并在页面上写明理由；是否按 `release_frames` 口径重定默认表属临床参数，待用户拍板。
+  **实测发现（已拍板并修）**：固件**默认判据表**原为 L1 `below_frames≥20` / L2 `≥8`，
+  与判决核互斥（`release_frames(10)` 即解除清零；阈下积分每帧 ×0.9，`alarm=2` 只在 6 帧内成立）
+  → 一帧都发不出 NOTIFY。按 `release_frames` 口径**重定为 L1=6 / L2=3**（`wd_escalate.c`
+  头注释 ①② 写上界推导；`wd_escalate.h` 声明自定义表同受此界约束）。
+  两端回归锁定：固件 `test_s1_session.c` **G3e** 走真实判决核动力学断言两级都真触发；
+  前端 `test_fsm.js` **F5** 同构回归 + `test_schema.js` 直接对 fw 源码算两个上界；
+  页面删除「可观察判据表」开关（不再需要），打开即默认表。
+  **断言数**：固件 2243 → **2369**（escalate 175→178、session 841→964）；
+  前端 415 → **423**。真浏览器复验（默认表）：同样波形 `NOTIFY 0 → 1`，
+  `head_seq=24`、`esc_level=2`、`pending_notify_seq=22`。
+  另清掉一批过期路径引用：`src/*.c|h` 头注释里的 `html/x86-emu/test_*.c` 改为
+  `fw/tests/`、10 个测试文件头部的 gcc 手工命令改为 `cd fw && make <target>`
+  （旧命令里还列着已删的 `src/wd_sha256.c`）、`wd_handover.h`/`wd_session.h` 的
+  `wd_sha256` 依赖表述改为 SHA-256 / `aicu_seal_chain_hash`。
 
 - **2026-12-15**：**四阶段治理轮 · 阶段1+2**（按《App 仓治理执行方案》，分类选折中 C）。
   **阶段1（doc 三层截断）**：`doc/` 按「改此章是否迫使改代码」分 `🔵-physical/` `🟠-decision/` `🟣-产品/`
@@ -147,7 +157,7 @@ AICU-SS **第一应用锚**（2026-12-14 归档 → 2026-12-15 解除归档）�
   （四层分离写进头注释：transport 自选/handler 纯函数/bridge 域桥接/vbus 存储语义），指令面
   `PING`/`STATUS`/`ACK`/`RECLAIM`，总线运营指令明确 `unsupported_in_watchdog_domain`（50 断言）；
   ⑤ 构建——`fw/Makefile`（13 个测试程序 + `testall`/`testrun`/`seal_equiv`/`clean`），
-  全量 `make testrun` = **2243 断言 0 失败 / ALL GREEN**，`-Wall -Wextra` 零警告。
+  全量 `make testrun` = **2369 断言 0 失败 / ALL GREEN**，`-Wall -Wextra` 零警告。
   **两处有意偏离方案并写进代码注释**：锚点 `write_ptr` 是字节偏移非条数（头注释明示「不要用
   `aicu_seal_advance()` 驱动本后端」）；`write_pointer > 0xFFFFFFFF` 时 `save` **拒绝而非静默截断**，
   且锚点坏时不伪装 genesis（必须显式 `format`）。

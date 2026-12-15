@@ -159,7 +159,7 @@ wd_status_t wd_session_init(wd_session_t *s, const wd_media_t *bulk,
 wd_status_t wd_session_set_esc_table(wd_session_t *s,
                                      const wd_esc_step_t *table, size_t len);
 
-/* 通知对象（各级一个，哈希由调用方从角色名经 wd_sha256 生成——
+/* 通知对象（各级一个，哈希由调用方从角色名经 SHA-256 生成——
  * 明文身份不入链，隐私纪律同 N1）。level 1..WD_SESSION_MAX_LEVEL。
  * 未设置目标的级触发通知时拒载：「通知了谁」必须可回答。 */
 wd_status_t wd_session_set_target(wd_session_t *s, uint8_t level,

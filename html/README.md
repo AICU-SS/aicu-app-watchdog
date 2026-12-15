@@ -4,7 +4,7 @@
 cd html
 node web/serve.js            # 默认 3000；或 node web/serve.js 3912
 # 浏览器打开 http://127.0.0.1:3000/
-node tests/run_all.js        # 415 断言，末行「全绿」
+node tests/run_all.js        # 423 断言，末行「全绿」
 ```
 
 ## 这是什么
@@ -40,7 +40,7 @@ html/
     ├── test_schema.js         schema 与 fw 头文件**逐值对拍**（真解析头文件）
     ├── test_escalate.js       求值矩阵 / 乱序表 / 超时四刻面 / 应答方式守卫
     ├── test_physic.js         手算序列 + 拒载不改状态 + 两条解除 + 定点化
-    ├── test_fsm.js            发射政策 + 降级只读 + 锁死态 + 默认表不可达实测
+    ├── test_fsm.js            发射政策 + 降级只读 + 锁死态 + 默认表可达性回归
     ├── test_mock_bus.js       指令面 1:1（含「畸形参数不猜」）
     ├── test_page.js           接线静态校验（id 拼错 / 脚本漏引 / 顺序错）
     ├── e2e_http_test.js       真 HTTP：静态 + 三个 API
@@ -68,25 +68,36 @@ core/ 模块写成「node 用 `module.exports`、浏览器挂 `window.Wd*`」双
 采样注入**不走总线**（固件里样本由 `.ino` 主循环喂），单独走 `/api/sample`；
 这是分层事实，不是省事。
 
-## 一个必须说清的口径：默认判据表基本不可达
+## 一个必须说清的口径：判据表帧门限的物理上界
 
-固件默认表 **L1 要 `below_frames ≥ 20`**，但判决核在 `below_frames` 到
-`release_frames(10)` 就确定性解除并把计数清零；**L2 要 `alarm=2`（积分 > 25）
-且 `below ≥ 8`**，而低于阈值期间积分每帧 ×0.9，从 50 衰减到 25 只需约 7 帧。
-两条门限与判决核的实际行为互斥 → **默认表在「默认参数 + 真实判决核」这条路径上
-几乎不产生 NOTIFY**（`tests/test_fsm.js` F5 用一段波形实测锁定）。
+2026-12-15 治理轮曾实测出一个跨层缺陷：原默认表 **L1 要 `below_frames ≥ 20`**，
+但判决核在 `below_frames` 到 `release_frames(10)` 就确定性解除并把计数清零；
+**L2 要 `alarm=2`（积分 > 25）且 `below ≥ 8`**，而低于阈值期间积分每帧 ×0.9，
+从 50 衰减到 25 只需约 7 帧。两条门限与判决核的实际行为互斥 → **默认表一帧都
+发不出 NOTIFY**（`tests/test_fsm.js` F5 那段波形当时锁定为 0 条）。
 
-这不是前端的 bug，是 fw 侧的跨层口径：判据表属**临床可调层**（`wd_session_set_esc_table`
-允许整表注入），默认表更像「占位示例」。调试台因此默认勾选
-「可观察判据表」（`below_frames=0`，结构不变），让升级路径可见；取消勾选回到
-固件默认表，可直接观察上述现象。**待拍板**：默认表门限是否该按
-`release_frames` 口径重定（属临床参数，不在治理轮范围内改）。
+拍板后已按 `release_frames` 口径重定（`fw/src/wd_escalate.c` 与 `schema.js` 逐值对拍）：
+
+| 级 | min_alarm | below_frames | 通道 | 应答超时 |
+|---|---|---|---|---|
+| L1 | 1 | **6** | APP\|SMS | 120s |
+| L2 | 2 | **3** | APP\|SMS\|CALL | 60s |
+
+上界推导（写进 `wd_escalate.c` 头注释，别处不必再猜）：
+① 硬上界 = `release_frames - 1`，即 `below_frames` 只能观测到 0..9，`≥10` 永不可达；
+② L2 额外上界 = `⌊log(danger_thr/integral_max)/log(integral_decay)⌋ = 6`，
+因阈下积分每帧 ×0.9，超过 6 帧就掉出 `danger_thr`。
+两端锁死：固件 `fw/tests/test_s1_session.c` **G3e** 用真实判决核动力学跑波形，
+断言 L1/L2 都能真触发；前端 `tests/test_fsm.js` **F5** 同构回归 +
+`tests/test_schema.js` 直接对 fw 源码算这两个上界。页面因此**不再需要**
+「可观察判据表」开关（已移除），打开就是固件默认表。
 
 ## 验收（本级自证）
 
-- `node tests/run_all.js` → **415 断言 / 7 套件全绿**
+- `node tests/run_all.js` → **423 断言 / 7 套件全绿**（102/30/40/96/63/66/26）
 - `schema.js` 每个常量都由 `test_schema.js` 解析 `fw/src/*.h|c` 对拍（头文件改而前端没跟即红）
-- 真浏览器实跑（2026-12-15）：跑一段波形 → `head_seq=24`、`TELEMETRY 20 / ALARM 3 /
-  NOTIFY 1 / ACK 0`、ALARM 只在 lv 0→1→2 跃迁处出现、L1 通知 `channel_mask=3`；
-  `ACK <hex64> 1` → `ret=0`、pending 归零、ACK 计数 +1；`ARM 1` → `ret=-2
-  unsupported_in_watchdog_domain`。
+- 真浏览器实跑（2026-12-15 重定默认表后复验）：跑一段波形 → `head_seq=24`、
+  `TELEMETRY 20 / ALARM 3 / NOTIFY 1 / ACK 0`（旧 20/8 表下同样波形是 `NOTIFY 0`），
+  ALARM 只在 lv 0→1→2 跃迁处出现，`STATUS` 给出 `esc_level=2`、
+  `pending_notify_seq=22`（L2 通知挂在 seq 22）；`ACK <hex64> 1` → `ret=0`、`head_seq=25`；
+  `ARM 1` → `ret=-2 unsupported_in_watchdog_domain`。

@@ -11,22 +11,22 @@ const E = require('../core/watchdog-escalate.js');
 
 const T = S.DEFAULT_ESC_TABLE;
 
-// ---- evaluate：默认表 ----
+// ---- evaluate：默认表（2026-12-15 重定后 L1=6 帧 / L2=3 帧）----
 let s = E.evaluate(T, 0, 0);
 H.eq(s.level, 0, 'alarm=0 below=0 → 不升级');
-s = E.evaluate(T, 1, 19);
-H.eq(s.level, 0, 'alarm=1 below=19（差 1 帧）→ 不升级');
-s = E.evaluate(T, 1, 20);
-H.eq(s.level, 1, 'alarm=1 below=20 → L1');
-s = E.evaluate(T, 2, 8);
-H.eq(s.level, 2, 'alarm=2 below=8 → L2（L1 与 L2 同时满足时取高）');
-s = E.evaluate(T, 2, 7);
-H.eq(s.level, 0, 'alarm=2 但只持续 7 帧 → 不够 L2，也不够 L1（L1 要 20 帧）');
+s = E.evaluate(T, 1, 5);
+H.eq(s.level, 0, 'alarm=1 below=5（差 1 帧）→ 不升级');
+s = E.evaluate(T, 1, 6);
+H.eq(s.level, 1, 'alarm=1 below=6 → L1');
+s = E.evaluate(T, 2, 3);
+H.eq(s.level, 2, 'alarm=2 below=3 → L2（L1 与 L2 同时满足时取高）');
+s = E.evaluate(T, 2, 2);
+H.eq(s.level, 0, 'alarm=2 但只持续 2 帧 → 不够 L2，也不够 L1（L1 要 6 帧）');
 s = E.evaluate(T, 1, 100);
 H.eq(s.level, 1, 'alarm=1 持续很久 → 只到 L1（L2 要 alarm=2）');
 H.eq(s.channelMask, S.ESC.CHANNEL_APP | S.ESC.CHANNEL_SMS, 'L1 通道 = APP|SMS');
 H.eq(s.ackTimeoutS, 120, 'L1 超时 120s');
-s = E.evaluate(T, 2, 8);
+s = E.evaluate(T, 2, 3);
 H.eq(s.channelMask, S.ESC.CHANNEL_APP | S.ESC.CHANNEL_SMS | S.ESC.CHANNEL_CALL, 'L2 通道含 CALL');
 
 // ---- 与数组顺序解耦（乱序表取 level 最大者）----

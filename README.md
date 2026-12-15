@@ -4,7 +4,7 @@
 >
 > **📡 数据源换代（2026-12-15）**：小米手环 5 路线废弃（广播中无心率值）；华为手环 9 路线虽有官方核实，但**行为不可控且没有血氧通道**。现行基准是自制 DIY 设备——ESP32 + MAX30102，对外按标准 BLE 报心率（HRS `0x180D`）与血氧（PLX `0x1822`）。完整规格见 [doc/🔵-physical/01-硬件规格与协议.md](doc/🔵-physical/01-硬件规格与协议.md)；选型沿革已移出本仓，留档于容器根外部归档 `_archive/watchdog-history/_archive-doc/数据源选型沿革-2026-10-18.md`。
 >
-> **📦 历史归档快照（2026-12-14）**：S0/S1 状态与断言数为**归档时点**记录，见下方「项目状态」；html/x86-emu 与 KAT 黄金向量完整保留；主仓 knowledge/ `I-项目专题/WD-watchdog4heart-bt/` 七份教案仍以此仓为事实锚点。
+> **📦 历史归档快照（2026-12-14）**：S0/S1 状态与断言数为**归档时点**记录，见下方「项目状态」；KAT 黄金向量完整保留于 `fw/tests/kat/`；主仓 knowledge/ `I-项目专题/WD-watchdog4heart-bt/` 七份教案仍以此仓为事实锚点。
 
 > **🎯 战略定位（2026-10-18）**：本仓不止是一枚夜间心率看门狗——它是「AI 见证链」架构的**参考实现**，也是未来护理 / 看护机器人「感知 → 判决 → 见证 → 年检」内核的第一应用锚。完整阐述见 `doc/🟠-decision/03-见证链架构.md`，全部外部实证依据见 `doc/🟠-decision/04-证据链规格.md`。
 >
@@ -30,8 +30,9 @@
 | BLE 血氧通道 | **新增（2026-12-15），待真机 bench** | 订阅 PLX `0x2A5E` → `ble_spo2_parse` 解析 SpO₂ + 脉率 + 状态位；x86 51 断言全过。血氧只记录不判决；设备不提供 `0x1822` 时标记 unsupported，不影响心率通道 |
 | 本地提示输出 | 已完成 | 蜂鸣器 + LED 由提示逻辑驱动；「提示不解除」缺陷已修（S0-4：持续回落自动解除） |
 | 语义层原型（S0 + S1-1） | S0 已执行，S1-1 已落地 | 判决核迁入 `fw/`（`wd_physic`）+ HRM 规范解析 + 可信时间；S1-1 链式哈希 `wd_chain` 已实现，内核换为主仓 `sha256.c` + `aicu_seal_chain_hash`（字节等价有 golden 对拍）。见 `fw/README.md` |
-| 固件层治理（2026-12-15） | ✅ 完成 | `inc/` 扁平进 `src/`；主仓 29 条 vendoring 映射（`verify OK`）；自研 `wd_sha256` 删除；`wd_vbus`/`wd_anchor` 按分类铁律**保留不换**，另加 `wd_anchor_backend` 适配层；新增 `wd_bus_endpoint` bridge 层；`fw/Makefile` 统一构建。**2243 断言全绿** |
-| 调试台（HTML，2026-12-15） | ✅ 完成 | `html/` 改为真状态机：判决核 + 升级阶梯 + 会话发射政策 + 指令面四层在浏览器里可观察。**415 断言全绿**，含 schema 与 fw 头文件逐值对拍、真 HTTP E2E、真浏览器实跑记录 |
+| 固件层治理（2026-12-15） | ✅ 完成 | `inc/` 扁平进 `src/`；主仓 29 条 vendoring 映射（`verify OK`）；自研 `wd_sha256` 删除；`wd_vbus`/`wd_anchor` 按分类铁律**保留不换**，另加 `wd_anchor_backend` 适配层；新增 `wd_bus_endpoint` bridge 层；`fw/Makefile` 统一构建。**2369 断言全绿** |
+| 调试台（HTML，2026-12-15） | ✅ 完成 | `html/` 改为真状态机：判决核 + 升级阶梯 + 会话发射政策 + 指令面四层在浏览器里可观察。**423 断言全绿**，含 schema 与 fw 头文件逐值对拍、真 HTTP E2E、真浏览器实跑记录 |
+| 默认判据表重定（2026-12-15） | ✅ 完成 | 原表 L1=20/L2=8 帧与判决核解除逻辑（`release_frames=10`、阈下积分 ×0.9）互斥 → 一帧都发不出 NOTIFY。重定为 **L1=6 / L2=3**，两端回归锁定（固件 `test_s1_session.c` G3e 走真实动力学、前端 `test_fsm.js` F5 + `test_schema.js` 算上界） |
 | 硬件优化 | 未开始 | DIY 设备为器件级选型，PCB 未打样 |
 | 系统集成 | 未开始 | 等待 DIY 设备实物 |
 | 战略与方案（文档） | ✅ 已定稿 | `doc/🟠-decision/03-见证链架构.md`（两层抽象 / 升级阶梯 / 跨域适配 / 算力归因 / 支付方）+ `doc/🟠-decision/04-证据链规格.md`（外部实证汇编）；架构约束复核：原 8 条成立 + 新增 4 条，无方向性冲突 |
@@ -118,8 +119,7 @@ aicu-app-watchdog/              # 本目录即 git 根
 │   ├── sim/                    #   假介质（RAM + 撕写 / IO 失败注入）
 │   ├── tests/                  #   13 个测试程序（2243 断言）+ kat/ 黄金向量与 seal-golden
 │   ├── .vendor/impl.lock       #   vendoring 锁（vendor_impl.ps1 verify 校验）
-│   ├── _archive/rcc14dog-legacy/  # 历史 sketch 归档
-│   └── rcc14dog/rcc14dog.ino   #   Arduino 主程序（ESP32-C6，GATT 客户端）
+│   └── _archive/rcc14dog-legacy/rcc14dog.ino   # 历史 Arduino 主程序（已冻结，不参与构建）
 ├── doc/                        # 参考文档（三分：🔵物理 / 🟠判决 / 🟣产品）
 │   └── README.md               #   三层导航入口 + 阅读顺序 + CONTROL 同步表
 └── html/                       # 调试台（真状态机，非 mock 随机）
@@ -159,12 +159,13 @@ aicu-app-watchdog/              # 本目录即 git 根
 - Arduino IDE 2.0+
 - ESP32 开发板支持包
 - 内置 BLE 库（无需额外安装）
-- ⚠️ 上板构建须把 `fw/src/*.c` 一并编入（Arduino IDE 不自动编译 sketch 目录外的源文件；`.ino` 用相对 include `../src/` 引用头文件，因为 sketch 在 `fw/rcc14dog/`）。**注意**：`src/` 里含主仓抄本（`sha256.c` / `aicu_seal*.c` / `aicu_bus_handler.c`），一律不得手改——要改去主仓母版再 `vendor_impl.ps1 sync`
+- ⚠️ 上板构建须把 `fw/src/*.c` 一并编入（Arduino IDE 不自动编译 sketch 目录外的源文件；`.ino` 用相对 include `../src/` 引用头文件）。**注意**：`src/` 里含主仓抄本（`sha256.c` / `aicu_seal*.c` / `aicu_bus_handler.c`），一律不得手改——要改去主仓母版再 `vendor_impl.ps1 sync`
+- ⚠️ 当前 sketch 只有归档版：`fw/_archive/rcc14dog-legacy/rcc14dog.ino`（治理轮冻结，与现行 `src/` 扁平结构、`src/wd_session` 接线不同步）。要真上板，需按 `fw/README.md` 的分层重写一份 sketch，属未开工项
 - 🖥️ x86 侧（PC 上跑测试）另需 gcc + make：`cd fw && mingw32-make testrun`（末行 `ALL GREEN` 即 13 个程序 2243 断言全过）
 
 ### 配置参数
 
-在 `fw/rcc14dog/rcc14dog.ino` 中修改配置：
+在归档 sketch `fw/_archive/rcc14dog-legacy/rcc14dog.ino` 中修改配置（现行 `src/` 侧参数写在 `wd_physic_params_t` / 判据表里）：
 
 ```cpp
 struct SystemConfig {
@@ -262,6 +263,6 @@ Apache 2.0 License - 详见 LICENSE 文件
 
 ---
 
-> *当前状态（2026-12-15）：四阶段治理轮完成前三阶段。固件侧 **2243 断言全绿**（13 个程序，`fw/Makefile` 一条命令跑完），含哈希内核换源的 golden 字节等价对拍（35 断言）；调试台侧 **415 断言全绿**（7 套件），含 schema 与 fw 头文件逐值对拍与真 HTTP E2E，并已在真浏览器实跑。**`.ino` 未编译验证**——本机无 Arduino 工具链，只做了括号平衡与新符号顺序核对；DIY 设备实物 bench 未做。*
-> *两项待拍板的跨层口径：① 固件默认判据表在默认参数下基本不可达（L1 要 `below_frames≥20`，而判决核 10 帧即解除清零；L2 的 `alarm=2` 与 `below≥8` 互斥）——属临床参数，未在治理轮擅改，见 `html/README.md`；② 锚点适配层对 `write_pointer > 0xFFFFFFFF` 选择**拒绝而非静默截断**（与治理方案原文的「截断」不同），理由写在 `fw/src/wd_anchor_backend.h`。*
+> *当前状态（2026-12-15）：四阶段治理轮完成。固件侧 **2369 断言全绿**（13 个程序，`fw/Makefile` 一条命令跑完），含哈希内核换源的 golden 字节等价对拍（35 断言）；调试台侧 **423 断言全绿**（7 套件），含 schema 与 fw 头文件逐值对拍与真 HTTP E2E，并已在真浏览器实跑复验。**`.ino` 已归档冻结、未编译验证**——本机无 Arduino 工具链；DIY 设备实物 bench 未做。*
+> *一处已拍板的跨层修正：原默认判据表（L1=20 帧 / L2=8 帧）与判决核解除逻辑互斥、一帧都发不出 NOTIFY，已按 `release_frames` 口径重定为 L1=6 / L2=3，并加了两端可达性回归（见 `fw/src/wd_escalate.c` 头注释 ①② 与 `html/README.md`）。另一处有意偏离方案：锚点适配层对 `write_pointer > 0xFFFFFFFF` 选择**拒绝而非静默截断**（保留，理由在 `fw/src/wd_anchor_backend.h`）。*
 > *战略层已定稿：方案阐述 + 证据链 + 架构约束复核（新增约束 9–12、S1 需求 N1–N6）。*

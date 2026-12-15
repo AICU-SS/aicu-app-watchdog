@@ -245,25 +245,47 @@ const types = (s) => s.chain.records.map((r) => {
 }
 
 // =========================================================================
-// F5 默认判据表 × 真实判决核：实测记账（**默认表在本判决核下基本不触发**）
+// F5 默认判据表 × 真实判决核：可达性回归（2026-12-15 重定默认表）
 // =========================================================================
-// 事实：L1 要 below_frames>=20，但判决核在 below_frames 到 release_frames(10)
-// 就确定性解除并把计数清零；L2 要 alarm=2（积分>25）且 below>=8，而积分在
-// 低于阈值时每帧 ×0.9，从 50 衰减到 25 只需约 7 帧。两者互斥 → 默认表在
-// 「默认参数 + 真实判决核」这条路径上几乎不可达。这不是前端 bug，是 fw 侧的
-// 跨层口径事实（判据表属临床可调层，session 允许注入自定义表）。
+// 历史：默认表原写 L1=20 帧 / L2=8 帧，但判决核在 below_frames 到
+// release_frames(10) 就确定性解除并清零，且阈下积分每帧 ×0.9（L2 还要
+// integral>25 才够 alarm=2）→ 两条门限与可观测区间互斥，默认表一帧都
+// 发不出 NOTIFY。重定为 L1=6 / L2=3 后本用例锁死「真的发得出」。
 {
   const s = mk({ table: null }); // 用默认表
-  H.eq(s.table[0].belowFrames, 20, 'F5 默认表 L1 门限 = 20 帧');
-  const script = [62, 62, 63, 66, 70, 78, 88, 96, 100, 100, 100, 98, 90, 80, 70, 64, 60, 58, 57, 56, 55, 55, 55, 55];
-  for (let i = 0; i < script.length; i++) {
-    s.update({ hr: script[i], ts: i * 5 + 1, clockTrust: S.CLOCK.EXTRAPOLATED, traj: [{ ts: i * 5 + 1, hr: script[i] }] });
+  H.eq(s.table[0].belowFrames, 6, 'F5 默认表 L1 门限 = 6 帧');
+  H.eq(s.table[1].belowFrames, 3, 'F5 默认表 L2 门限 = 3 帧');
+  H.ok(s.table[0].belowFrames < s.params.releaseFrames,
+    'F5 L1 门限落在可观测区间（< release_frames）');
+  const l2max = Math.floor(
+    Math.log(s.params.dangerThr / s.params.integralMax) / Math.log(s.params.integralDecay));
+  H.ok(s.table[1].belowFrames <= l2max, 'F5 L2 门限 <= 积分衰减容许上界（' + l2max + ' 帧）');
+
+  // 冲高 6 帧 HR=160：积分撞上限、等级 2，且阈上期间 below_frames 恒 0
+  let ts = 1;
+  for (let i = 0; i < 6; i++) {
+    s.update({ hr: 160, ts: ts, clockTrust: S.CLOCK.EXTRAPOLATED, traj: [{ ts: ts, hr: 160 }] });
+    ts += 1;
   }
-  const notified = s.chain.records.filter((r) => r.type === S.RECORD.TYPE_NOTIFY);
-  H.eq(notified.length, 0, 'F5 默认表 + 默认参数：一段波形不产生 NOTIFY（记账，非沉默）');
-  H.ok(s.chain.records.some((r) => r.type === S.RECORD.TYPE_ALARM && r.snap.alarm_level > 0),
-    'F5 但 ALARM 跃迁确实发生了（判决层工作正常，断的是判据表门限）');
-  H.ok(s.field.below_frames <= s.params.releaseFrames, 'F5 below_frames 上界受 release_frames 钳制');
+  H.eq(s.field.alarm_level, S.PHYSIC.LEVEL_DANGER, 'F5 冲高后等级 = 2');
+  H.eq(s.field.below_frames, 0, 'F5 阈上期 below_frames 恒 0（不算「低于阈值」）');
+
+  // 回落 HR=80：8 帧内应真的发出 L2 通知（旧表此处恒 0 条）
+  let got = null;
+  for (let i = 0; i < 8 && got === null; i++) {
+    const o = s.update({ hr: 80, ts: ts, clockTrust: S.CLOCK.EXTRAPOLATED, traj: [{ ts: ts, hr: 80 }] });
+    ts += 1;
+    if (o.notifyLevel === 2) got = o;
+  }
+  H.ok(got !== null, 'F5 默认表：回落 3 帧内真的有 L2 通知（回归：旧 20/8 表一帧都发不出）');
+  if (got !== null) {
+    H.eq(s.field.below_frames, 3, 'F5 发出时 below_frames = 默认表 L2 门限 3');
+    H.eq(got.notifyChannels,
+      S.ESC.CHANNEL_APP | S.ESC.CHANNEL_SMS | S.ESC.CHANNEL_CALL,
+      'F5 L2 通知通道 = APP|SMS|CALL');
+  }
+  H.ok(s.field.below_frames <= s.params.releaseFrames,
+    'F5 below_frames 上界仍受 release_frames 钳制');
 }
 
 H.done();

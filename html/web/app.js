@@ -16,13 +16,6 @@
 
   const $ = (id) => document.getElementById(id);
 
-  // 可观察判据表：与固件默认表同结构，只把 below_frames 门限置 0。
-  // 理由写在页面上（默认表 L1 要 20 帧，但判决核 10 帧就解除清零 —— 见 test_fsm F5）。
-  const OBS_TABLE = [
-    { level: 1, minAlarm: 1, belowFrames: 0, channelMask: S.ESC.CHANNEL_APP | S.ESC.CHANNEL_SMS, ackTimeoutS: 120 },
-    { level: 2, minAlarm: 2, belowFrames: 0, channelMask: S.ESC.CHANNEL_APP | S.ESC.CHANNEL_SMS | S.ESC.CHANNEL_CALL, ackTimeoutS: 60 },
-  ];
-
   const state = {
     client: null,
     info: null,
@@ -33,7 +26,7 @@
     const session = new F.Session({
       baseThreshold: Number($('base').value) || 60,
       chain,
-      escTable: $('tbl').checked ? OBS_TABLE : null,   // null = 用固件默认表
+      escTable: null,   // null = 用固件默认表（L1=6 帧 / L2=3 帧，与 fw 逐值对拍）
       targets: { 1: 'a1'.repeat(32), 2: 'b2'.repeat(32) },
     });
     const bus = new B.MockBus(session);
@@ -43,7 +36,7 @@
     state.chain = chain;
     state.ts = 0;
     logEvent('sys', '会话已建立（base θ=' + (Number($('base').value) || 60) +
-      '，判据表=' + ($('tbl').checked ? '可观察（below_frames=0）' : '固件默认') + '，目标 L1/L2 已设）');
+      '，判据表=固件默认 L1≥6帧 / L2≥3帧，目标 L1/L2 已设）');
     refresh();
   }
 
@@ -144,13 +137,6 @@
       }
     };
     $('btn-reset').onclick = () => { $('events').innerHTML = ''; boot(); };
-    $('tbl').onchange = () => {
-      const r = state.session.setEscTable($('tbl').checked ? OBS_TABLE : null);
-      logEvent(r.ok ? 'sys' : 'bad',
-        '判据表切换为 ' + ($('tbl').checked ? '可观察（below_frames=0）' : '固件默认') +
-        (r.ok ? '' : '，失败 err=' + S.STATUS_TEXT[r.err]));
-      refresh();
-    };
 
     $('btn-cmd').onclick = () => runCmd($('cmd').value);
     $('cmd').addEventListener('keydown', (e) => { if (e.key === 'Enter') runCmd($('cmd').value); });

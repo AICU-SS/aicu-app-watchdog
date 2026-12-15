@@ -11,7 +11,7 @@ make test_s1        # 单个编译
 ./test_s1           # 单个运行（Windows 为 test_s1.exe）
 ```
 
-## 清单（2243 断言）
+## 清单（2369 断言）
 
 | 程序 | 断言 | 覆盖 |
 |---|---|---|
@@ -21,10 +21,10 @@ make test_s1        # 单个编译
 | `test_s1_crc_anchor.c` | 73 | CRC-32 检查值 / 锚点 round-trip / ping-pong / seq 单调 / 双槽皆坏 / 两处撕写回退 |
 | `test_s1_dwregion.c` | 303 | 直写区：首启引导 / reboot 连续 / 未提交帧丢弃 / NO_SPACE / from_seq / 四类篡改 / 末帧与 sync 撕写 / reclaim 三类 / 锚点伪造四类 |
 | `test_s1_record.c` | 60 | 56B 定长记录：版本拒载 / 定点化 / 时钟三态 / 双层 CRC |
-| `test_s1_escalate.c` | 175 | 两级判据表逐级收紧 / 通道位 / 应答配对 / 时钟回退保守 |
+| `test_s1_escalate.c` | 178 | 两级判据表逐级收紧 / 通道位 / 应答配对 / 时钟回退保守 |
 | `test_s1_handover.c` | 134 | 96B 头 + 帧区原样字节 / 封印双锚 / 全帧区重放验真 / 抽条与篡改关门用例 |
 | `test_s1_vbus.c` | 128 | 唯一写入口 / 锚点被擦降级只读 / 提交区损坏锁死（reclaim 也拒）/ 中段洞现形 |
-| `test_s1_session.c` | 841 | 记录组装政策 G1–G7 + 五项反向验证 / 应答配对 / 掉电重启集成 |
+| `test_s1_session.c` | 964 | 记录组装政策 G1–G7 + 五项反向验证 / 应答配对 / 掉电重启集成 |
 | `main_test.c` | — | 轨迹演示（打印判决核逐帧状态，不参与 `testrun`） |
 | `test_seal_equivalent.c` | 35 | **哈希内核字节等价**（见下） |
 | `test_anchor_backend.c` | 54 | 锚点 → `aicu_seal_backend_t` 适配：创世 / 零漂移 / 超界拒绝 |

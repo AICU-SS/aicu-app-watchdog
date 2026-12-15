@@ -1,7 +1,7 @@
 /*
  * wd_record.c - 见证记录格式（N3）
  *
- * 状态: 已实现（x86 测试见 html/x86-emu/test_s1_record.c）
+ * 状态: 已实现（x86 测试见 fw/tests/test_s1_record.c）
  * 计划: doc/🟠-decision/01-开发计划.md N3（S1 扩充需求）
  * 上游: 同上 N1/N2/N3；时钟三态口径见 wd_time.h 调用方策略
  *

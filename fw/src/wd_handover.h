@@ -34,7 +34,7 @@
  *     帧量 < 包上限，分片是传输层的事）；
  *   - 不碰介质：帧区由调用方从 wd_dwregion 导出后喂入。
  *
- * 阶段：S1-N2（依赖 wd_types.h 帧线格式 + wd_crc32 + wd_sha256）
+ * 阶段：S1-N2（依赖 wd_types.h 帧线格式 + wd_crc32 + aicu_seal_chain_hash）
  */
 
 #ifndef WD_HANDOVER_H

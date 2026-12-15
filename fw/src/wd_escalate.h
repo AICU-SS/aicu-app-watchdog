@@ -75,7 +75,10 @@ typedef struct {
 
 /* 默认判据表（逐级收紧；临床调参可整体替换，格式不变）。
  * 返回级数（表内条目数），表内容经 table 出参返回（静态常量）。
- * 索引约定：table[0] 为最低业务级。 */
+ * 索引约定：table[0] 为最低业务级。
+ * ⚠️ 自定义表的 below_frames 有物理上界：判决核到 release_frames(默认 10)
+ *    就解除清零，故 >9 永不可达；高级别还受积分衰减约束（见 wd_escalate.c
+ *    头注释 ①②）。默认表取 L1=6 帧 / L2=3 帧。 */
 size_t wd_esc_default_table(const wd_esc_step_t **table);
 
 /* 求值：在判据表中取满足

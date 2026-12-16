@@ -23,6 +23,7 @@
 **当前：**
 
 ```
+- [进行中] 豆包AI(Doubao) · 2026-12-16 · `doc/🔵-physical/03-资源占用与共享-规约.md`（新增）· `doc/README.md`（加一行索引）· `TASKS.md` · 只补「一个设备多前端」的资源三分类与写权归属规约（不改引脚、不改 GATT、不动 `fw/`/`html/` 代码）
 - [已完成 2026-12-15] 豆包AI/治理轮 · 2026-12-15 · doc/**(三层截断) + fw/**(inc→src 扁平、specs/seal/bus vendor、Makefile、tests/) + html/**(core+web+tests) + README/TASKS · 按《App 仓治理执行方案》做四阶段治理（doc 分层 → 固件解耦 → HTML 前端 → 收尾）——四阶段全部落地，见 §6
 ```
 

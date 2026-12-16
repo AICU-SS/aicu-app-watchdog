@@ -11,6 +11,7 @@
 |---|---|---|
 | [01-硬件规格与协议.md](🔵-physical/01-硬件规格与协议.md) | **数据源唯一基准**：为什么不用现成手环、参考 BOM、GATT 契约（HRS `0x180D` + PLX `0x1822`）、字节布局与 SFLOAT 编解码、采样节律、bench 七项检查单、未决项 | `fw/src/ble_parse.c`、`fw/src/ble_spo2.c`、`fw/rcc14dog/*.ino` |
 | [02-模拟器说明书.md](🔵-physical/02-模拟器说明书.md) | **PC C 模拟器 + HTML 模拟器**：2478 断言 / 508 断言 / 编译命令 / 数据喂入方式 / 能模拟 vs 不能模拟的边界 | fw C 源码 / html core/*.js |
+| [03-资源占用与共享-规约.md](🔵-physical/03-资源占用与共享-规约.md) | **一个设备、多前端、一条 BLE 连接**：三分类（电/引脚/数据）、一份订阅多重分发、写权三档 + 写权入链（本仓写权是安全属性） | 不改引脚/GATT；写权落地时同步 `fw/src/` 与 `html/core/` |
 | [pinout-C6.json](🔵-physical/pinout-C6.json) | **L2 pinout 数据** — watchdog BLE Central 零 GPIO（只有调试串口 + LED）| `fw/tools/check_l2.py` 静态校验 |
 
 ### 静态校验器（fw/tools/）

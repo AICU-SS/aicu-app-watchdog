@@ -8,9 +8,6 @@
 // 📚 扩展说明：aicu-ss/knowledge/F-愿景与方法论/F27-渠道维度解耦.md
 // 🔗 HTML 侧参考实现：tomato-html/core/mock-source.js（协议级模拟器）
 // 🔗 固件侧参考实现：aicu-app-tomato-fw（ESP32-S3）
-//
-// ⚠️ 本文件是 vendor 抄本，主仓母版在 aicu-ss/specs/aicu_bus_protocol.h
-//    同步工具：aicu-ss/scripts/vendor_impl.ps1
 
 #ifndef AICU_BUS_PROTOCOL_H
 #define AICU_BUS_PROTOCOL_H

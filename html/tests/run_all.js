@@ -9,6 +9,7 @@
 //                       应答配对 / 降级只读 / 默认表不可达的实测记账
 //   test_mock_bus.js    指令面 1:1（含拒绝面与畸形参数不猜）
 //   test_notify_sender.js 通知投递器（重试/退避/失败不静默/送达≠应答）
+//   test_write_arbiter.js 写权仲裁器（优先级/租约/token 换代/过期幂等/同级不回抢）
 //   test_page.js        调试台接线静态校验（id 拼错 / 脚本漏引 / 顺序错）
 //   e2e_http_test.js    真 HTTP：静态 + 四个 API + webhook 送达 → 家属确认入链
 
@@ -25,6 +26,7 @@ const suites = [
   'test_fsm.js',
   'test_mock_bus.js',
   'test_notify_sender.js',
+  'test_write_arbiter.js',
   'test_page.js',
   'e2e_http_test.js',
 ];

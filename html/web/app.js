@@ -20,6 +20,7 @@
   const F = window.WdFsm;
   const CLI = window.WdBusClient;
   const NS = window.WdNotifySender;
+  const WA = window.WdWriteArbiter;
 
   const $ = (id) => document.getElementById(id);
 
@@ -31,6 +32,18 @@
   const TARGETS = { 1: 'a1'.repeat(32), 2: 'b2'.repeat(32) };
 
   const state = { client: null, sender: null, records: [] };
+
+  // ---- 写权（W2 租约）----
+  // 仲裁器活在浏览器里只为了「政策可观察」：真机上这一层在手机端/网关侧，
+  // 固件不判「谁有权改」（doc/🔵-physical/03 §4）。token 记在页面上，被抢走
+  // 之后旧 token 再写必然失败——这条要能在界面上亲眼看到，而不是相信我们说的。
+  const arb = WA.createArbiter({
+    onEvent: (e) => logEvent(e.cause === 1 ? 'warn' : 'sys',
+      '写权 ' + WA.HOLDER_NAME[e.holder_before] + ' → ' + WA.HOLDER_NAME[e.holder_after] +
+      '（' + e.cause_name + '，token=' + arb.token + '）'),
+  });
+  const wToken = { A: null, B: null, LOCAL: null, SAFETY: null };
+  let wLast = null; // {holder, client, token} 最近一次成功的申请
 
   async function api(path, body) {
     const res = await fetch(BASE + path, body === undefined ? undefined : {
@@ -182,6 +195,47 @@
     return r;
   }
 
+  // ---- 写权面板 ----
+  function wNow() { return Date.now() >>> 0; }
+
+  function renderWrite() {
+    const p = WA.peek(arb, wNow());
+    $('w-holder').textContent = p.holder_name;
+    $('w-holder').className = 'v ' + (p.holder === WA.HOLDER.NONE ? '' : (p.holder === WA.HOLDER.SAFETY ? 'bad' : 'ok'));
+    $('w-client').textContent = p.holder === WA.HOLDER.NONE ? '—' :
+      ({ 1: 'REMOTE#' + p.client, 2: 'LOCAL', 3: 'SAFETY' })[p.holder];
+    $('w-token').textContent = p.token;
+    $('w-left').textContent = p.holder === WA.HOLDER.NONE ? '—' :
+      (p.expired ? '已过期（下次动作时释放）' : ((p.expiresAt - wNow()) / 1000).toFixed(1) + 's');
+  }
+
+  function askWrite(label, holder, client) {
+    const r = WA.request(arb, holder, wNow(), client);
+    if (r.ok) {
+      wToken[label] = r.token;
+      wLast = { holder, client, token: r.token, label };
+      logEvent('ok', label + ' 取得写权：token=' + r.token + (r.renewed ? '（续租，token 未变）' : ''));
+    } else {
+      // 被拒绝时**不更新** token：旧 token 留在页面上，正好用来演示"它已经不管用了"
+      logEvent('bad', label + ' 申请写权被拒：' + r.reason +
+        '（' + S.STATUS_TEXT[r.err] + '）——状态未变，别把被拒当成功');
+    }
+    renderWrite();
+  }
+
+  function tryWrite() {
+    if (!wLast) { logEvent('bad', '试写前没有任何一次成功申请'); return; }
+    const r = WA.canWrite(arb, wLast.token, wNow());
+    if (r.ok) {
+      logEvent('ok', '试写阈值 通过：持权 ' + WA.HOLDER_NAME[r.holder] + ' token=' + wLast.token +
+        '（业务上这才轮到 fw 侧受理，写权的意义就是"轮到谁"）');
+    } else {
+      logEvent('bad', '试写阈值 被拦：' + r.reason + '（token=' + wLast.token +
+        '）——覆盖 ≠ 成功，旧代际一律拒');
+    }
+    renderWrite();
+  }
+
   async function setSinkMode(mode) {
     if (!SINK_URL) { logEvent('bad', '无收件端可配置'); return; }
     const j = await api('/api/sink-mode', { mode });
@@ -238,6 +292,27 @@
     $('btn-sink-ok').onclick = () => setSinkMode('ok');
     $('btn-sink-fail').onclick = () => setSinkMode('fail');
     $('btn-inbox-ack').onclick = () => inboxAck();
+
+    // ---- 写权面板 ----
+    $('btn-w-remote-a').onclick = () => askWrite('手机A', WA.HOLDER.REMOTE, 1);
+    $('btn-w-remote-b').onclick = () => askWrite('手机B', WA.HOLDER.REMOTE, 2);
+    $('btn-w-local').onclick = () => askWrite('本机', WA.HOLDER.LOCAL, 0);
+    $('btn-w-safety').onclick = () => askWrite('安全通道', WA.HOLDER.SAFETY, 0);
+    $('btn-w-renew').onclick = () => {
+      if (!wLast) { logEvent('bad', '还没有可续租的写权'); return; }
+      const r = WA.renew(arb, wLast.token, wNow());
+      logEvent(r.ok ? 'ok' : 'bad', '续租 ' + wLast.label + '：' +
+        (r.ok ? '顺延至 ' + ((r.expiresAt - wNow()) / 1000).toFixed(1) + 's' : r.reason));
+      renderWrite();
+    };
+    $('btn-w-release').onclick = () => {
+      if (!wLast) { logEvent('bad', '还没有可交还的写权'); return; }
+      const r = WA.release(arb, wLast.token, wNow());
+      logEvent(r.ok ? 'sys' : 'bad', '交还 ' + wLast.label + '：' + (r.ok ? '已回到无人持有' : r.reason));
+      renderWrite();
+    };
+    $('btn-w-write').onclick = () => tryWrite();
+    renderWrite();
   }
 
   window.addEventListener('DOMContentLoaded', () => { wire(); boot(); });

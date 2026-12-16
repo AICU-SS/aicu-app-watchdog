@@ -101,6 +101,32 @@
     </p>
   </section>
 
+  <section class="panel wide">
+    <h2>写权（W2 租约：谁有权改阈值）</h2>
+    <dl class="kv">
+      <dt>持有者</dt><dd id="w-holder" class="v">—</dd>
+      <dt>客户端</dt><dd id="w-client" class="v">—</dd>
+      <dt>代际 token</dt><dd id="w-token" class="v">—</dd>
+      <dt>租约剩余</dt><dd id="w-left" class="v">—</dd>
+    </dl>
+    <div class="row wrap">
+      <button id="btn-w-remote-a" class="ghost">手机A 申请</button>
+      <button id="btn-w-remote-b" class="ghost">手机B 申请</button>
+      <button id="btn-w-local" class="ghost">本机 申请</button>
+      <button id="btn-w-safety" class="ghost danger">安全通道抢占</button>
+      <button id="btn-w-renew" class="ghost">续租（最近一次申请）</button>
+      <button id="btn-w-release" class="ghost">交还（最近一次申请）</button>
+      <button id="btn-w-write">试写阈值</button>
+    </div>
+    <p class="hint">
+      <b>写在本域是安全属性</b>：冲突的最坏结果是「阈值被另一方悄悄改宽，该报没报」。
+      优先级 <code>REMOTE &lt; LOCAL &lt; SAFETY</code>；同级不回抢（BLE 只有一个槽位，
+      两台手机不许同时写）。<b>被抢/过期后旧 token 的写一律失败</b>——覆盖 ≠ 成功。
+      写权事件此处只进事件流，<b>不入链</b>：现有记录类型只有
+      ALARM/NOTIFY/TELEMETRY，加类型属链格式变更，待固件定稿。
+    </p>
+  </section>
+
   <section class="panel">
     <h2>事件流</h2>
     <div id="events" class="events"></div>
@@ -130,6 +156,7 @@
 <script src="/core/mock-bus.js"></script>
 <script src="/core/bus-client.js"></script>
 <script src="/core/notify-sender.js"></script>
+<script src="/core/write-arbiter.js"></script>
 <script src="/web/app.js"></script>
 </body>
 </html>

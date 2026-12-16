@@ -4,7 +4,7 @@
 cd html
 node web/serve.js            # 默认 3000；或 node web/serve.js 3912
 # 浏览器打开 http://127.0.0.1:3000/
-node tests/run_all.js        # 507 断言，末行「全绿」
+node tests/run_all.js        # 569 断言，末行「全绿」
 ```
 
 ## 这是什么
@@ -31,6 +31,7 @@ html/
 │   ├── mock-bus.js            协议级模拟器：PING/STATUS/ACK/RECLAIM（含拒绝面）
 │   ├── bus-client.js          传输层二选一（进程内 / HTTP）
 │   └── notify-sender.js       通知投递器：重试/退避（与 fw wd_notify_port 同政策，**不入链、不产生 ACK**）
+│   └── write-arbiter.js       写权仲裁（W2 租约）：优先级/抢占/token 换代/过期幂等，**不写链**
 ├── web/
 │   ├── serve.js               零依赖 node 服务器：静态 + 四个会话 API + 四个通知投递 API
 │   ├── index.html             调试台（状态面板 / 判决场 / 采样注入 / 指令面板 / 事件流 / 记录表）
@@ -44,6 +45,7 @@ html/
     ├── test_fsm.js            发射政策 + 降级只读 + 锁死态 + 默认表可达性回归
     ├── test_mock_bus.js       指令面 1:1（含「畸形参数不猜」）
     ├── test_notify_sender.js  投递器（校验拒发 / 重试退避 / 全败 / 送达≠应答）
+    ├── test_write_arbiter.js  写权仲裁（同持有者续租 / 同级不回抢 / 抢占换代 / 过期幂等 / 旧 token 拒写）
     ├── test_page.js           接线静态校验（id 拼错 / 脚本漏引 / 顺序错）
     ├── e2e_http_test.js       真 HTTP：静态 + 会话 API + 投递→回执→ACK 三段闭环
     └── run_all.js             汇总
@@ -118,9 +120,35 @@ core/ 模块写成「node 用 `module.exports`、浏览器挂 `window.Wd*`」双
 状态机、链、收件端全在 node 侧同一份 stack 里——否则页面链与 node 链各算 seq，
 「发通知 → 投递 → 确认」三段对不上号。
 
+## 写权：谁有权改阈值（本域是安全属性，不是可用性属性）
+
+冲突最坏结果不是"灯变错色"，而是**"阈值被另一方悄悄改宽，该报没报"**，事后无法解释
+（规约见 `doc/🔵-physical/03-资源占用与共享-规约.md` §3/§4/§5.1）。
+
+`core/write-arbiter.js` 的口径：
+
+| 项 | 取值 | 理由 |
+|---|---|---|
+| 持有者 | `NONE < REMOTE < LOCAL < SAFETY` | 手机 < 本机动作 < 安全通道；SAFETY 可抢不可被抢 |
+| 租约 | 默认 30s | 断链察觉是 10–30s 级；秒级租约只会把人踢烦 |
+| 同级 | `BUSY` 拒绝，**状态零改动** | BLE 只有一个槽位，两台手机不许同时写 |
+| 抢占/过期 | `TAKEOVER` / `EXPIRE`，**token +1** | 旧 token 写入一律 `STALE_TOKEN`（覆盖 ≠ 成功） |
+| 交还 | `HANDBACK`，token +1 | 过期/被顶替的 token 不能替下一个人交权 |
+
+两点必须说清：
+
+1. **仲裁不在固件**。固件只"按当前生效参数判决 + 记下参数变更"，不判"谁有权改"——
+   让判决核兼任仲裁者，等于把改策略变成重烧固件（规约 §4）。
+2. **写权事件暂不入链**。现有记录类型只有 ALARM/NOTIFY/TELEMETRY（`wd_record.h`），
+   写权事件要入链得固件先加记录类型——那是链格式变更，前端**不擅自假装已经有了**。
+   现在事件只走 `onEvent` 回调进调试台事件流，链上不出现。
+
+调试台面板可直接演示：手机A 取得 → 手机B 申请被拒 → 本机抢占 → 用手机A 的旧 token
+「试写阈值」当场红。**这一条要能亲眼看到，而不是相信文档。**
+
 ## 验收（本级自证）
 
-- `node tests/run_all.js` → **507 断言 / 8 套件全绿**（102/30/40/96/63/51/73/52）
+- `node tests/run_all.js` → **569 断言 / 9 套件全绿**（103/30/40/96/63/51/48/86/52）
 - `schema.js` 每个常量都由 `test_schema.js` 解析 `fw/src/*.h|c` 对拍（头文件改而前端没跟即红）
 - 真浏览器实跑（2026-12-15 重定默认表后复验）：跑一段波形 → `head_seq=24`、
   `TELEMETRY 20 / ALARM 3 / NOTIFY 1 / ACK 0`（旧 20/8 表下同样波形是 `NOTIFY 0`），

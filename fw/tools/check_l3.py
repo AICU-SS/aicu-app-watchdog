@@ -14,6 +14,7 @@ E12-L2-L3 静态校验器设计规范 §1
   L3-5 shared/.cpp 反向依赖 c6/: #include "../c6/xxx.h"
 """
 
+import argparse
 import os
 import re
 import sys
@@ -36,6 +37,18 @@ PLATFORM_FUNCTIONS = [
     'Serial.', 'WiFi.', 'WebServer', 'HTTPClient',
     'gpio_set_level', 'gpio_get_level', 'gpio_config',
     'spi_master_', 'i2c_master_', 'uart_',
+]
+
+# 特别注意: delay/millis/micros 后面要跟括号才是函数调用
+# 排除 .delay (结构体字段) 和 delay / (算术)
+FUNCTION_CALL_PATTERNS = [
+    r'\bdigitalRead\s*\(', r'\bdigitalWrite\s*\(', r'\bpinMode\s*\(',
+    r'\banalogWrite\s*\(', r'\banalogRead\s*\(',
+    r'\battachInterrupt\s*\(', r'\bdetachInterrupt\s*\(',
+    r'\bmicros\s*\(', r'\bmillis\s*\(', r'\bdelay\s*\(', r'\bdelayMicroseconds\s*\(',
+    r'Serial\.', r'WiFi\.', r'WebServer', r'HTTPClient',
+    r'\bgpio_set_level\s*\(', r'\bgpio_get_level\s*\(', r'\bgpio_config\s*\(',
+    r'\bspi_master_\w+\s*\(', r'\bi2c_master_\w+\s*\(', r'\buart_\w+\s*\(',
 ]
 
 PLATFORM_COMMENT_MARKERS = ['ESP32', 'Arduino', 'platformio', 'T113', '全志', 'Linux 实现', 'ESP32 C6']
@@ -79,12 +92,12 @@ def check_l3(filepath):
             # 简化: 如果在 #ifdef 或 #if defined() 块里，就是允许的
             violations['WARN'].append(f'L3-3 条件include <{h}> @L{line_no} — 需确认有非平台 stub 替代')
 
-    # L3-2: 硬平台函数 (代码里)
-    for fn in PLATFORM_FUNCTIONS:
-        pat = re.compile(rf'\b{re.escape(fn)}')
-        for m in pat.finditer(code):
+    # L3-2: 硬平台函数调用 (带括号的调用，排除结构体字段/算术)
+    for pat in FUNCTION_CALL_PATTERNS:
+        for m in re.finditer(pat, code):
             line_no = raw[:m.start()].count('\n') + 1
-            violations['FAIL'].append(f'L3-2 平台函数 {fn}() @L{line_no}')
+            matched = m.group().rstrip('.').split('(')[0].strip()
+            violations['FAIL'].append(f'L3-2 平台函数调用 {matched} @L{line_no}')
 
     # L3-4: 注释里提及平台 (原始文本里，排除纯代码)
     for marker in PLATFORM_COMMENT_MARKERS:
@@ -122,35 +135,61 @@ def scan_dir(dirpath):
 
 
 def main():
-    if len(sys.argv) < 2:
-        print('用法: python check_l3.py <shared_dir>')
-        sys.exit(1)
+    parser = argparse.ArgumentParser(description='L3 shared/ 零平台依赖校验 (E12 §1)')
+    parser.add_argument('target', help='扫描目录')
+    parser.add_argument('--exclude-dir', action='append', default=[],
+                        help='排除的子目录（可多次指定，如 c6/ linux/ hardware/ 含 .ino/ 等平台专属目录）')
+    parser.add_argument('--allow-file', action='append', default=[],
+                        help='豁免的文件（可多次指定，相对 target 的路径，如 arduino_shim.h）')
+    args = parser.parse_args()
 
-    target = sys.argv[1]
+    target = args.target
     if not os.path.exists(target):
         print(f'❌ 路径不存在: {target}')
         sys.exit(1)
 
+    # 应用排除规则
+    all_violations = {'FAIL': [], 'WARN': [], 'INFO': []}
+    files_checked = 0
+
+    for root, dirs, files in os.walk(target):
+        # 排除指定子目录
+        dirs[:] = [d for d in dirs if d not in args.exclude_dir]
+        for fn in files:
+            if fn.endswith(('.h', '.hpp', '.c', '.cpp')):
+                fp = os.path.join(root, fn)
+                rel = os.path.relpath(fp, target).replace('\\', '/')
+                # 豁免指定文件
+                if rel in args.allow_file:
+                    continue
+                files_checked += 1
+                v = check_l3(fp)
+                for level in ('FAIL', 'WARN', 'INFO'):
+                    for item in v[level]:
+                        all_violations[level].append(f'{rel}: {item}')
+
     print(f'\n🔍 L3 shared/ 零平台依赖校验 — E12 §1')
     print(f'📁 扫描: {target}')
+    if args.exclude_dir:
+        print(f'🚫 排除目录: {args.exclude_dir}')
+    if args.allow_file:
+        print(f'🚫 豁免文件: {args.allow_file}')
     print('=' * 55)
 
-    violations, count = scan_dir(target)
-
     # 统计
-    fail = len(violations['FAIL'])
-    warn = len(violations['WARN'])
-    info = len(violations['INFO'])
+    fail = len(all_violations['FAIL'])
+    warn = len(all_violations['WARN'])
+    info = len(all_violations['INFO'])
 
     for level, label in [('FAIL', '❌ FAIL'), ('WARN', '⚠️  WARN'), ('INFO', 'ℹ️  INFO')]:
-        items = violations[level]
+        items = all_violations[level]
         if items:
             print(f'\n{label} ({len(items)}):')
             for item in items:
                 print(f'  {item}')
 
     print('\n' + '=' * 55)
-    print(f'📊 扫描 {count} 个文件')
+    print(f'📊 扫描 {files_checked} 个文件')
     print(f'  ❌ FAIL: {fail}   ⚠️  WARN: {warn}   ℹ️  INFO: {info}')
 
     if fail == 0:

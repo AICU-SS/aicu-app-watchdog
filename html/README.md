@@ -4,7 +4,7 @@
 cd html
 node web/serve.js            # 默认 3000；或 node web/serve.js 3912
 # 浏览器打开 http://127.0.0.1:3000/
-node tests/run_all.js        # 569 断言，末行「全绿」
+node tests/run_all.js        # 652 断言，末行「全绿」
 ```
 
 ## 这是什么
@@ -43,7 +43,9 @@ html/
     ├── test_escalate.js       求值矩阵 / 乱序表 / 超时四刻面 / 应答方式守卫
     ├── test_physic.js         手算序列 + 拒载不改状态 + 两条解除 + 定点化
     ├── test_fsm.js            发射政策 + 降级只读 + 锁死态 + 默认表可达性回归
+    ├── test_witness_chain.js  记录链模拟：seal/sync/reclaim/counts 直接面（拒写/单调/提交点/自愈）
     ├── test_mock_bus.js       指令面 1:1（含「畸形参数不猜」）
+    ├── test_bus_client.js     传输层二选一：进程内委托 / HTTP 端点与响应归一化
     ├── test_notify_sender.js  投递器（校验拒发 / 重试退避 / 全败 / 送达≠应答）
     ├── test_write_arbiter.js  写权仲裁（同持有者续租 / 同级不回抢 / 抢占换代 / 过期幂等 / 旧 token 拒写）
     ├── test_page.js           接线静态校验（id 拼错 / 脚本漏引 / 顺序错）
@@ -148,7 +150,7 @@ core/ 模块写成「node 用 `module.exports`、浏览器挂 `window.Wd*`」双
 
 ## 验收（本级自证）
 
-- `node tests/run_all.js` → **569 断言 / 9 套件全绿**（103/30/40/96/63/51/48/86/52）
+- `node tests/run_all.js` → **652 断言 / 11 套件全绿**（103/30/40/96/57/63/26/51/48/86/52）
 - `schema.js` 每个常量都由 `test_schema.js` 解析 `fw/src/*.h|c` 对拍（头文件改而前端没跟即红）
 - 真浏览器实跑（2026-12-15 重定默认表后复验）：跑一段波形 → `head_seq=24`、
   `TELEMETRY 20 / ALARM 3 / NOTIFY 1 / ACK 0`（旧 20/8 表下同样波形是 `NOTIFY 0`），

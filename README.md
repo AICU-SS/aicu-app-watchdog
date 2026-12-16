@@ -36,6 +36,7 @@
 | **通知真实送达（2026-12-15）** | ✅ 固件+调试台打通 | 通道＝**本机/局域网 webhook**。固件加 `wd_notify_port`（重试状态机：3 次 / 退避 ×2 / 零平台依赖，真 HTTP 由 `wd_notify_send_fn` 回调注入，**不入链、不产生 ACK**）；调试台 `/api/webhook` 收件端回 200 只算「收下」，`/api/inbox/ack` 才是人确认产生的真 ACK。三段（发送 → 回执 → ACK 入链）已在真浏览器跑通并留证。**固件 2447 / 前端 507 断言全绿** |
 | **Phase 4 渠道→量纲匹配（2026-12-15）** | ✅ 判决层增量 | `wd_physic.h` 新增 `wd_metric_t` 量纲枚举 + `wd_physic_match_source()` 查表函数（WiFi 温度不能进体温判决，反例测试通过）+ `wd_physic_set_ambient()` 环境温度参照辅助判决（WARN + 极寒 < -5°C → 强制 DANGER 组合升级）。纪律：环境参照**不单独触发报警**。新增 `test_s1_physic_source` 31 断言。**固件 2478 / 前端 508 断言全绿** |
 | **写权仲裁（2026-12-16）** | ✅ 调试台落地 | 「一个设备多前端」的资源纪律首次成文（`doc/🔵-physical/03-资源占用与共享-规约.md`）：本仓瓶颈不是引脚而是 **BLE 单连接槽位**，写在本域是**安全属性**（最坏结果＝阈值被悄悄改宽、该报没报）。`html/core/write-arbiter.js` 实现 W2 租约：`NONE<REMOTE<LOCAL<SAFETY`、同级不回抢、**token 换代**（被抢/过期即刻 `STALE_TOKEN`，覆盖≠成功）、过期事件幂等、旧 token 不能替人交还；调试台出面板可见。**前端 569 断言全绿**（写权 48）；**写权事件暂不入链**——需固件先加记录类型，不在前端假装 |
+| **核心模块直接测试（2026-12-16）** | ✅ 调试台补面 | `html/core/bus-client.js`（传输委托 / HTTP 端点 / 响应归一化）与 `html/core/witness-chain.js`（seal/sync/reclaim/counts）此前只有经 fsm/bus 的间接覆盖，本轮各补直接测试 `test_bus_client.js`（26）/ `test_witness_chain.js`（57）并接入全量回归；**core 源码零改动**。**前端 652 断言全绿**（11 套件） |
 | 硬件优化 | 未开始 | DIY 设备为器件级选型，PCB 未打样 |
 | 系统集成 | 未开始 | 等待 DIY 设备实物 |
 | 战略与方案（文档） | ✅ 已定稿 | `doc/🟠-decision/03-见证链架构.md`（两层抽象 / 升级阶梯 / 跨域适配 / 算力归因 / 支付方）+ `doc/🟠-decision/04-证据链规格.md`（外部实证汇编）；架构约束复核：原 8 条成立 + 新增 4 条，无方向性冲突 |
@@ -129,7 +130,7 @@ aicu-app-watchdog/              # 本目录即 git 根
     ├── README.md               #   定位 + 指令面 + 「默认判据表不可达」口径
     ├── core/                   #   schema / 判决核 / 升级阶梯 / 会话状态机 / 链模拟 / 总线 / 客户端
     ├── web/                    #   serve.js（零依赖）+ index.html + app.js + style.css
-    └── tests/                  #   7 套件 415 断言（含 schema 与 fw 头文件逐值对拍、真 HTTP E2E）
+    └── tests/                  #   11 套件 652 断言（含 schema 与 fw 头文件逐值对拍、真 HTTP E2E）
 ```
 
 **为什么这么分**：`fw/` 只有一事——能在板子上跑的东西；`doc/` 只有一事——给人读的参考；

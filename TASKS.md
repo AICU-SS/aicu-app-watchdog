@@ -42,7 +42,7 @@ AICU-SS **第一应用锚**（2026-12-14 归档 → 2026-12-15 解除归档）�
 | 战略层定稿 + 架构约束复核 | ✅ 已落地 | 提交 `238cf13`：方案阐述 + 证据链汇编，架构约束复核新增 4 条，S1 扩充 N1–N6 |
 | PLX 血氧解析（DIY 数据源） | ✅ 已落地（2026-12-15） | `fw/src/ble_spo2.c` + `fw/tests/test_spo2.c`：**51 断言全过**；`.ino` 已订阅 `0x2A5E` 并在 STATUS 输出血氧三态 |
 | 固件层解耦（2026-12-15 治理轮） | ✅ 已落地 | `inc/` 扁平化进 `fw/src/`；主仓 `impl/`+`specs/` 抄本 8 个 + `.vendor/impl.lock`（`verify` → `VERIFY OK (29 mappings)`）；自研 `wd_sha256` 删除、链内核换 `aicu_seal_chain_hash`（golden 对拍 35 断言）；新增 `wd_anchor_backend`（锚点契约适配，54 断言）+ `wd_bus_endpoint`（bridge 层，50 断言）；`fw/Makefile` 统一构建；新增 `wd_notify_port`（通知投递重试，78 断言）；2026-12-15 **Phase 4 渠道→量纲匹配**（`wd_physic_match_source` + `wd_physic_set_ambient` + 组合升级，新增 31 断言）。**全量 2478 断言全绿**，见 §6 |
-| HTML 调试台（2026-12-15 治理轮） | ✅ 已落地 | `html/{core,web,tests}` 全量重建为**真状态机**（硬编码 fw 政策，非随机 mock）：判决核 / 升级阶梯 / 会话发射政策 / 指令面四层可观察；**569 断言 9 套件全绿**（含 fw 头文件逐值对拍、真 HTTP E2E、页面接线静态校验、通知投递、**写权仲裁 48**）——2026-12-15 Phase 1 扩 SOURCE 渠道分区枚举，schema.js PROVENANCE 新增 source 对拍门禁；2026-12-16 加写权仲裁（W2 租约） |
+| HTML 调试台（2026-12-15 治理轮） | ✅ 已落地 | `html/{core,web,tests}` 全量重建为**真状态机**（硬编码 fw 政策，非随机 mock）：判决核 / 升级阶梯 / 会话发射政策 / 指令面四层可观察；**652 断言 11 套件全绿**（含 fw 头文件逐值对拍、真 HTTP E2E、页面接线静态校验、通知投递、写权仲裁 48、**bus-client 26 / witness-chain 57 直接测试**）——2026-12-15 Phase 1 扩 SOURCE 渠道分区枚举，schema.js PROVENANCE 新增 source 对拍门禁；2026-12-16 加写权仲裁（W2 租约）；2026-12-16 补 bus-client / witness-chain 直接测试 |
 | 见证链骨架 | 🟡 S1-1~S1-4 + N1/N2/N3 + S1 集成收口已实现，S2/S3 占位 | 提交 `6129eda`（CRC-32 + 锚点双槽）+ `496c4bb`（直写持久化区，掉电矩阵）+ `b3a6807`（虚拟总线）+ `2fba329`（N1 升级阶梯）+ `675be11`（N2 移交数据包）+ `a05089f`（帧线格式显式化）+ `ced63f9`（wd_session 见证会话）+ `0a2270b`（.ino 接线）：见证链侧测试 **1758 断言全过** + 19 项反向验证；`wd_contract.c`/`wd_view.c`/`wd_svcport.c` 仍占位 |
 | 占位规范遵守情况 | ✅ 符合 | 占位返回 `WD_ERR_NOT_IMPLEMENTED`，禁 `WD_OK`、禁空函数体（见各文件头注释） |
 | 对齐宪法版本 | ✅ **已声明（v0.9）** | README 顶部「对齐声明」块：宪法 v0.9（tag `v0.9`=`d281ac2`）+ 对齐层级（第一应用锚·医疗看护域参考实现）+ 技术债清单 TD-1~TD-7（A1，2026-10-22） |
@@ -109,6 +109,20 @@ AICU-SS **第一应用锚**（2026-12-14 归档 → 2026-12-15 解除归档）�
 
 ## 6. 完成记录
 
+- **2026-12-16**：**核心模块直接测试补面（bus-client / witness-chain），core 源码零改动**。
+  此前 `html/core/bus-client.js` 与 `html/core/witness-chain.js` 只有经 fsm / mock-bus 的**间接**覆盖，
+  本轮各补一个直接套件并接入 `tests/run_all.js`：
+  - `tests/test_witness_chain.js`（**57 断言**）：`createChain` 默认口径与 opts 透传；`seal` 正常路径
+    （seq 单调、record 带 seq/hash=null/prevHash=null、字段保留）与 read_only / init_error 拒写（状态零改动、
+    透出原错误码）；`sync` 提交点（`persistedThroughSeq` 只在 sync 后前进，未提交帧不持久化）及其两条拒写面；
+    `reclaim` 内容清空 / 序号不回退 / 降级自愈 / upto<seq 拒 / init_error 拒；`counts` 四类计数
+    （ACK = NOTIFY 带 `NOTIFY_FLAG_ACK`）、空链全 0、counts 不 mutate 链。
+  - `tests/test_bus_client.js`（**26 断言**）：`MockBusClient.cmd` 委托 `bus.handle`（PING/拒绝面/空行
+    返回码与文案不吞、log 留痕）、`sample` 委托 `feedSample` 推进会话；`HttpBusClient` 剥尾部斜杠、
+    POST `/api/cmd` 与 `/api/sample`、请求体带 line / 合并 opts、响应归一化（包内无 ret → ret 落回 HTTP
+    status；无 json → json 取整包）、空 base 走相对路径；node 侧 `module.exports` 双类出口。
+  **断言数**：前端 569 → **652**（+`test_witness_chain.js` 57、+`test_bus_client.js` 26；
+  9 → **11 套件**）。`fw/` 零改动；未触碰任何 core 源码。
 - **2026-12-16**：**写权仲裁从文档变代码（W2 租约）+ 写权用户可见**。
   03 号规约 §5 把「写权 W1/W2 仲裁器」列为 ⬜（tomato 有、本仓没有）。本轮按同一判据
   在本仓**自己实现**（不跨仓 `require`，`CONSTRAINTS.md` §一.1）：

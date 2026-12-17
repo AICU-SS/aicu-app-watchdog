@@ -23,8 +23,6 @@
 **当前：**
 
 ```
-- [进行中] 豆包AI(Doubao) · 2026-12-16 · `html/core/write-arbiter.js`（新增）· `html/tests/test_write_arbiter.js`（新增）· `html/tests/run_all.js` · `html/web/index.html` · `html/web/app.js` · `html/README.md` · `doc/🔵-physical/03-资源占用与共享-规约.md` · `TASKS.md` · 把 03 号规约里「写权 W1/W2 仲裁器」从文档变代码（W2 租约、优先级抢占、token 换代、调试台可见）
-- [进行中] 豆包AI(Doubao) · 2026-12-16 · `doc/🔵-physical/03-资源占用与共享-规约.md`（新增）· `doc/README.md`（加一行索引）· `TASKS.md` · 只补「一个设备多前端」的资源三分类与写权归属规约（不改引脚、不改 GATT、不动 `fw/`/`html/` 代码）
 - [已完成 2026-12-15] 豆包AI/治理轮 · 2026-12-15 · doc/**(三层截断) + fw/**(inc→src 扁平、specs/seal/bus vendor、Makefile、tests/) + html/**(core+web+tests) + README/TASKS · 按《App 仓治理执行方案》做四阶段治理（doc 分层 → 固件解耦 → HTML 前端 → 收尾）——四阶段全部落地，见 §6
 ```
 
@@ -109,6 +107,9 @@ AICU-SS **第一应用锚**（2026-12-14 归档 → 2026-12-15 解除归档）�
 
 ## 6. 完成记录
 
+- **2026-12-16（§0 残留条目归并；2026-12-17 清账）**：**03 号规约立档 + 写权仲裁落地**。两条 §0「进行中」条目经 `git log`/`git show` 核对已在历史提交完成，归并如下：
+  - **规约文档**（commit `195c628`）：`doc/🔵-physical/03-资源占用与共享-规约.md` 立档（一设备多前端 / BLE 单连接槽位 / 资源三分类 / 写权三档 + 写权入链），`doc/README.md` 补索引行；该提交未动引脚 / GATT / `fw/` / `html/` 代码（仅 TASKS.md、doc/README.md、规约.md 三个文件）。
+  - **写权仲裁代码**（commit `72f2563`）：`html/core/write-arbiter.js` W2 租约落地 + 调试台面板 + `test_write_arbiter.js`，政策与断言口径详记见本条下方「写权仲裁从文档变代码」段；后续 L3 外部链接 / 跨仓路径 / `fw/inc` 扁平化提示修正在 `153e91e`。
 - **2026-12-16**：**核心模块直接测试补面（bus-client / witness-chain），core 源码零改动**。
   此前 `html/core/bus-client.js` 与 `html/core/witness-chain.js` 只有经 fsm / mock-bus 的**间接**覆盖，
   本轮各补一个直接套件并接入 `tests/run_all.js`：
